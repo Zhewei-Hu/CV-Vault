@@ -29,6 +29,7 @@ import Dashboard from "./components/Dashboard.vue";
 import MaterialsPage from "./components/MaterialsPage.vue";
 import SettingsPage from "./components/SettingsPage.vue";
 import { downloadText } from "./utils/download";
+import AppIcon from "./components/ui/AppIcon.vue";
 
 type Tab = "profile" | "home" | "timeline" | "form" | "ai" | "resume" | "materials" | "settings";
 
@@ -216,17 +217,31 @@ onMounted(async () => {
   <div v-else-if="authChecked && currentUser" class="app">
     <header class="site-header">
       <div class="brand">
-        <div class="brand-logo">CV</div>
+        <div class="brand-logo" aria-hidden="true">
+          <AppIcon name="leaf" :size="25" />
+        </div>
         <div class="brand-text">
           <h1>履历保险库</h1>
           <span class="brand-sub">{{ MODE_LABELS[mode] }}</span>
         </div>
       </div>
       <div class="header-actions">
-        <span class="account-label" :title="currentUser.email">{{ currentUser.name }}</span>
-        <button class="secondary" @click="onImportClick">导入备份</button>
-        <button class="secondary" @click="onExport">导出备份</button>
-        <button class="secondary" @click="onLogout">退出</button>
+        <span class="account-label" :title="currentUser.email">
+          <span class="account-dot" aria-hidden="true"></span>
+          {{ currentUser.name }}
+        </span>
+        <button class="secondary" title="导入备份" @click="onImportClick">
+          <AppIcon name="import" :size="17" />
+          <span class="action-label">导入备份</span>
+        </button>
+        <button class="secondary" title="导出备份" @click="onExport">
+          <AppIcon name="export" :size="17" />
+          <span class="action-label">导出备份</span>
+        </button>
+        <button class="secondary" title="退出登录" @click="onLogout">
+          <AppIcon name="logout" :size="17" />
+          <span class="action-label">退出</span>
+        </button>
         <input
           ref="fileInput"
           type="file"
@@ -237,48 +252,89 @@ onMounted(async () => {
       </div>
     </header>
 
-    <nav class="tabs">
-      <button :class="{ active: tab === 'profile' }" @click="tab = 'profile'">个人信息</button>
-      <template v-if="profile && !profileOnboarding">
-        <button :class="{ active: tab === 'home' }" @click="tab = 'home'">首页</button>
-        <button :class="{ active: tab === 'timeline' }" @click="tab = 'timeline'">时间线</button>
-        <button :class="{ active: tab === 'form' }" @click="tab = 'form'">
-          {{ editing ? "编辑成果" : "录入成果" }}
-        </button>
-        <button :class="{ active: tab === 'ai' }" @click="tab = 'ai'">AI 助手</button>
-        <button :class="{ active: tab === 'resume' }" @click="tab = 'resume'">生成简历</button>
-        <button :class="{ active: tab === 'materials' }" @click="tab = 'materials'">材料与申请</button>
-        <button :class="{ active: tab === 'settings' }" @click="tab = 'settings'">设置</button>
-      </template>
-    </nav>
+    <div class="workspace">
+      <aside class="sidebar">
+        <nav class="tabs" aria-label="工作区导航">
+          <span class="nav-section-label">个人档案</span>
+          <button :class="{ active: tab === 'profile' }" @click="tab = 'profile'">
+            <span class="nav-icon"><AppIcon name="profile" /></span>
+            <span>个人信息</span>
+          </button>
+          <template v-if="profile && !profileOnboarding">
+            <span class="nav-section-label nav-section-spaced">成果与创作</span>
+            <button :class="{ active: tab === 'home' }" @click="tab = 'home'">
+              <span class="nav-icon"><AppIcon name="home" /></span>
+              <span>首页</span>
+            </button>
+            <button :class="{ active: tab === 'timeline' }" @click="tab = 'timeline'">
+              <span class="nav-icon"><AppIcon name="timeline" /></span>
+              <span>时间线</span>
+            </button>
+            <button :class="{ active: tab === 'form' }" @click="tab = 'form'">
+              <span class="nav-icon"><AppIcon name="form" /></span>
+              <span>{{ editing ? "编辑成果" : "录入成果" }}</span>
+            </button>
+            <button :class="{ active: tab === 'ai' }" @click="tab = 'ai'">
+              <span class="nav-icon"><AppIcon name="ai" /></span>
+              <span>AI 助手</span>
+            </button>
+            <span class="nav-section-label nav-section-spaced">申请与输出</span>
+            <button :class="{ active: tab === 'resume' }" @click="tab = 'resume'">
+              <span class="nav-icon"><AppIcon name="resume" /></span>
+              <span>生成简历</span>
+            </button>
+            <button :class="{ active: tab === 'materials' }" @click="tab = 'materials'">
+              <span class="nav-icon"><AppIcon name="materials" /></span>
+              <span>材料与申请</span>
+            </button>
+            <button :class="{ active: tab === 'settings' }" @click="tab = 'settings'">
+              <span class="nav-icon"><AppIcon name="settings" /></span>
+              <span>设置</span>
+            </button>
+          </template>
+        </nav>
 
-    <ProfileForm
-      v-if="tab === 'profile'"
-      :onboarding="profileOnboarding"
-      @saved="onProfileSaved"
-    />
-    <div v-else-if="tab === 'home'" class="dashboard-wrap">
-      <Dashboard :entries="entries" :profile="profile" @navigate="(t) => (tab = t)" />
-    </div>
-    <div v-else-if="tab === 'timeline'" class="panel">
-      <Timeline :entries="entries" @edit="onEdit" @remove="onRemove" />
-    </div>
-    <EntryForm
-      v-else-if="tab === 'form'"
-      :editing="editing"
-      @submit="onSubmit"
-      @cancel="onCancelEdit"
-    />
-    <AIChat
-      v-else-if="tab === 'ai'"
-      @saved="(n) => { notice = `AI 助手已更新 ${n} 条成果`; refresh(); }"
-      @open-settings="tab = 'settings'"
-    />
-    <ResumeGenerator v-else-if="tab === 'resume'" :entries="entries" />
-    <SettingsPage v-else-if="tab === 'settings'" />
-    <MaterialsPage v-else />
+        <div v-if="profile && !profileOnboarding" class="sidebar-note" aria-hidden="true">
+          <span class="sidebar-note-icon"><AppIcon name="sprout" :size="26" /></span>
+          <p>把每一段经历，<br />种成未来的风景。</p>
+        </div>
+      </aside>
 
-    <p class="notice">{{ notice }}</p>
+      <main class="workspace-main">
+        <div class="sky-cloud cloud-one" aria-hidden="true"></div>
+        <div class="sky-cloud cloud-two" aria-hidden="true"></div>
+        <div class="sky-cloud cloud-three" aria-hidden="true"></div>
+        <div class="page-content">
+          <ProfileForm
+            v-if="tab === 'profile'"
+            :onboarding="profileOnboarding"
+            @saved="onProfileSaved"
+          />
+          <div v-else-if="tab === 'home'" class="dashboard-wrap">
+            <Dashboard :entries="entries" :profile="profile" @navigate="(t) => (tab = t)" />
+          </div>
+          <div v-else-if="tab === 'timeline'" class="panel">
+            <Timeline :entries="entries" @edit="onEdit" @remove="onRemove" />
+          </div>
+          <EntryForm
+            v-else-if="tab === 'form'"
+            :editing="editing"
+            @submit="onSubmit"
+            @cancel="onCancelEdit"
+          />
+          <AIChat
+            v-else-if="tab === 'ai'"
+            @saved="(n) => { notice = `AI 助手已更新 ${n} 条成果`; refresh(); }"
+            @open-settings="tab = 'settings'"
+          />
+          <ResumeGenerator v-else-if="tab === 'resume'" :entries="entries" />
+          <SettingsPage v-else-if="tab === 'settings'" />
+          <MaterialsPage v-else />
+
+          <p class="notice">{{ notice }}</p>
+        </div>
+      </main>
+    </div>
   </div>
 
   <div v-else class="auth-loading">正在打开履历保险库…</div>
