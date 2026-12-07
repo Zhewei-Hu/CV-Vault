@@ -24,6 +24,8 @@ pub struct AIConfigFile {
     pub base_url: Option<String>,
     /// 模型名（如 glm-4-flash）
     pub model: Option<String>,
+    /// 可选采样温度；None 时请求不发送 temperature
+    pub temperature: Option<f32>,
     /// 是否启用服务端联网搜索
     pub enable_web_search: Option<bool>,
 }
@@ -116,15 +118,25 @@ mod tests {
         let path = dir.join("ai.config.json");
         let imported = save_to(
             &path,
-            r#"{"baseUrl":"https://api.ppio.com/openai/v1","apiKey":" test-key ","model":"demo-model","enableWebSearch":false}"#,
+            r#"{"baseUrl":"https://api.ppio.com/openai/v1","apiKey":" test-key ","model":"demo-model","temperature":1.0,"enableWebSearch":false}"#,
         )
         .unwrap();
         assert_eq!(imported.api_key.as_deref(), Some("test-key"));
         let loaded = load(&path).unwrap().unwrap();
         assert_eq!(loaded.api_key.as_deref(), Some("test-key"));
         assert_eq!(loaded.model.as_deref(), Some("demo-model"));
+        assert_eq!(loaded.temperature, Some(1.0));
         assert_eq!(loaded.enable_web_search, Some(false));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn missing_temperature_remains_optional() {
+        let config: AIConfigFile = serde_json::from_str(
+            r#"{"baseUrl":"https://api.ppio.com/openai/v1","apiKey":"test-key","model":"demo-model"}"#,
+        )
+        .unwrap();
+        assert_eq!(config.temperature, None);
     }
 
     #[test]

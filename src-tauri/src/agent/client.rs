@@ -4,13 +4,30 @@
 use super::{AIConfig, AgentReply, ChatMessage, ToolCall};
 use serde::Deserialize;
 use serde::Serialize;
+use std::time::Duration;
 
-/// 请求体：messages + 工具列表 + 温度
+/// 单次模型请求的连接与总等待上限，避免前端无限停留在加载状态。
+const AI_REQUEST_TIMEOUT_SECS: u64 = 5 * 60;
+
+fn request_error(error: reqwest::Error, context: &str) -> String {
+    if error.is_timeout() {
+        format!(
+            "AI 接口连接或响应超过 {} 分钟，已停止等待。请检查网络与模型服务状态后重试。",
+            AI_REQUEST_TIMEOUT_SECS / 60
+        )
+    } else {
+        format!("{context}: {error}")
+    }
+}
+
+/// 请求体：messages + 可选温度 + 工具列表
 #[derive(Serialize)]
 struct ChatRequest {
     model: String,
     messages: Vec<ChatMessage>,
-    temperature: f32,
+    /// 未配置时不发送 temperature，避免覆盖模型服务商的默认值或特殊约束。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    temperature: Option<f32>,
     /// 工具列表：function 工具 + 可选的智谱 web_search
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tools: Vec<serde_json::Value>,
@@ -67,18 +84,23 @@ pub async fn chat_once(
     let request = ChatRequest {
         model: config.model.clone(),
         messages,
-        temperature: 0.3, // 结构化任务，低随机性更稳定
+        temperature: config.temperature,
         tools,
     };
 
     let url = format!("{}/chat/completions", config.base_url);
-    let resp = reqwest::Client::new()
+    let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(AI_REQUEST_TIMEOUT_SECS))
+        .timeout(Duration::from_secs(AI_REQUEST_TIMEOUT_SECS))
+        .build()
+        .map_err(|e| format!("创建 AI 请求客户端失败: {e}"))?;
+    let resp = client
         .post(&url)
         .header("Authorization", format!("Bearer {}", config.api_key))
         .json(&request)
         .send()
         .await
-        .map_err(|e| format!("网络请求失败: {e}"))?;
+        .map_err(|e| request_error(e, "网络请求失败"))?;
 
     if !resp.status().is_success() {
         let status = resp.status();
@@ -92,7 +114,7 @@ pub async fn chat_once(
     let data: ChatResponse = resp
         .json()
         .await
-        .map_err(|e| format!("响应解析失败: {e}"))?;
+        .map_err(|e| request_error(e, "响应读取或解析失败"))?;
 
     let message = data
         .choices
@@ -104,4 +126,33 @@ pub async fn chat_once(
         content: message.content,
         tool_calls: message.tool_calls,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ChatRequest;
+
+    fn request_with_temperature(temperature: Option<f32>) -> ChatRequest {
+        ChatRequest {
+            model: "demo-model".into(),
+            messages: Vec::new(),
+            temperature,
+            tools: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn omitted_temperature_is_not_serialized() {
+        let value = serde_json::to_value(request_with_temperature(None)).unwrap();
+        assert!(value.get("temperature").is_none());
+    }
+
+    #[test]
+    fn configured_temperature_is_serialized() {
+        let value = serde_json::to_value(request_with_temperature(Some(1.0))).unwrap();
+        assert_eq!(
+            value.get("temperature").and_then(|v| v.as_f64()),
+            Some(1.0)
+        );
+    }
 }

@@ -1,4 +1,4 @@
-// 智能体配置：三段式接口配置（OpenAI 兼容）+ 联网搜索开关。
+// 智能体配置：三段式接口配置（OpenAI 兼容）+ 可选温度 + 联网搜索开关。
 //
 // 安全说明：API Key 优先从后端配置文件 ai.config.json 读取（桌面端应用
 // 数据目录 / 服务端 ./data，可用环境变量 CVVAULT_AI_CONFIG 覆盖路径），
@@ -11,6 +11,8 @@ export interface AIConfig {
   baseUrl: string;
   apiKey: string;
   model: string;
+  /** 可选采样温度；留空则不发送 temperature，由模型服务商使用默认值 */
+  temperature?: number;
   /** 启用智谱服务端联网搜索（web_search 工具），可查询比赛日期等实时信息 */
   enableWebSearch: boolean;
 }
@@ -20,6 +22,7 @@ export interface AIConfigFile {
   apiKey?: string;
   baseUrl?: string;
   model?: string;
+  temperature?: number;
   enableWebSearch?: boolean;
 }
 
@@ -69,6 +72,7 @@ export function mergeConfig(
       baseUrl: file.baseUrl?.trim() || ui.baseUrl,
       apiKey,
       model: file.model?.trim() || ui.model,
+      temperature: file.temperature ?? ui.temperature,
       enableWebSearch: file.enableWebSearch ?? ui.enableWebSearch
     },
     apiKeyFromFile: Boolean(file.apiKey?.trim())

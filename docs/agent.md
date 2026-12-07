@@ -84,7 +84,7 @@ src-tauri/src/agent/
 
 ## 6. 配置与安全
 
-`AIConfig = baseUrl + apiKey + model + enableWebSearch`。设置页保存到独立 `ai.config.json`，每次请求统一合并后端配置。
+`AIConfig = baseUrl + apiKey + model + temperature? + enableWebSearch`。设置页保存到独立 `ai.config.json`，每次请求统一合并后端配置。`temperature` 留空时不进入模型请求，由服务商使用默认值；只有模型明确要求固定温度时才填写。
 
 `web_search` 仅用于智谱接口；PPIO 等兼容服务必须关闭。上传文档只作为模型输入，不被自动视为已保存证明。
 

@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::db::Entry;
 
-/// AI 接口配置：三段式（OpenAI 兼容）+ 联网搜索开关
+/// AI 接口配置：三段式（OpenAI 兼容）+ 可选温度 + 联网搜索开关
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct AIConfig {
@@ -32,6 +32,9 @@ pub struct AIConfig {
     pub api_key: String,
     /// 例：glm-4-flash
     pub model: String,
+    /// 可选采样温度；None 时请求不携带该字段，由模型服务商使用默认值。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temperature: Option<f32>,
     /// 是否启用智谱服务端联网搜索（web_search 工具）。
     /// 启用后模型可自动检索实时信息（如比赛报名日期），
     /// 每次检索约多消耗 1000 tokens。

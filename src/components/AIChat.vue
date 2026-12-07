@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // AI 助手只负责会话和技能；API 在独立「设置」页维护。
 // 智能体在后端运行，function calling 的结果直接入库并锚定到对应消息。
-import { onMounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import type { Entry, Skill } from "../types";
 import {
   backendMode,
@@ -54,6 +54,39 @@ const savedTick = ref<Map<string, boolean>>(new Map());
 const cardError = ref("");
 const input = ref("");
 const loading = ref(false);
+const elapsedSeconds = ref(0);
+let loadingTimer: number | null = null;
+const elapsedLabel = computed(() => {
+  const minutes = Math.floor(elapsedSeconds.value / 60);
+  const seconds = elapsedSeconds.value % 60;
+  return minutes > 0
+    ? `${minutes} 分 ${String(seconds).padStart(2, "0")} 秒`
+    : `${seconds} 秒`;
+});
+
+function clearLoadingTimer(): void {
+  if (loadingTimer !== null) {
+    window.clearInterval(loadingTimer);
+    loadingTimer = null;
+  }
+}
+
+function startLoading(): void {
+  clearLoadingTimer();
+  elapsedSeconds.value = 0;
+  loading.value = true;
+  loadingTimer = window.setInterval(() => {
+    elapsedSeconds.value += 1;
+  }, 1000);
+}
+
+function stopLoading(): void {
+  loading.value = false;
+  clearLoadingTimer();
+}
+
+onUnmounted(clearLoadingTimer);
+
 const errorMsg = ref("");
 const mode = ref<BackendMode>("mock");
 
@@ -120,7 +153,7 @@ async function sendUserMessage(text: string): Promise<void> {
   }
   errorMsg.value = "";
   messages.value.push({ role: "user", content: text });
-  loading.value = true;
+  startLoading();
   try {
     const result = await runAgentTurn(config.value, messages.value, await listEntries());
     messages.value = result.history;
@@ -132,7 +165,7 @@ async function sendUserMessage(text: string): Promise<void> {
   } catch (error) {
     errorMsg.value = String(error);
   } finally {
-    loading.value = false;
+    stopLoading();
   }
 }
 
@@ -315,7 +348,10 @@ async function onDeleteSkill(skill: Skill): Promise<void> {
         />
       </template>
       <div v-if="loading" class="msg assistant">
-        <div class="bubble loading">{{ config.enableWebSearch ? "检索/思考中…" : "思考中…" }}</div>
+        <div class="bubble loading" role="status">
+          {{ config.enableWebSearch ? "正在检索并生成回复" : "正在生成回复" }}…
+          已等待 {{ elapsedLabel }}
+        </div>
       </div>
     </div>
 

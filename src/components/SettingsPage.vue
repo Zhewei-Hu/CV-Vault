@@ -15,6 +15,8 @@ import {
 } from "../services/ai";
 
 const config = ref<AIConfig>(loadAIConfig());
+// 使用文本输入态，确保留空时得到 undefined，而不是 0 或空字符串被当成数值发送。
+const temperatureInput = ref(config.value.temperature?.toString() ?? "");
 const mode = ref<BackendMode>("mock");
 const loading = ref(true);
 const saving = ref(false);
@@ -26,6 +28,7 @@ onMounted(async () => {
   try {
     mode.value = await backendMode();
     config.value = mergeConfig(config.value, await getAIConfigFile()).config;
+    temperatureInput.value = config.value.temperature?.toString() ?? "";
   } catch (error) {
     errorMessage.value = `读取配置失败：${String(error)}`;
   } finally {
@@ -45,6 +48,13 @@ async function onSave(): Promise<void> {
     errorMessage.value = "请完整填写接口地址、模型和 API Key";
     return;
   }
+  const rawTemperature = temperatureInput.value.trim();
+  const temperature = rawTemperature ? Number(rawTemperature) : undefined;
+  if (temperature !== undefined && !Number.isFinite(temperature)) {
+    errorMessage.value = "温度参数必须是有效数字，或者留空使用模型默认值";
+    return;
+  }
+  config.value.temperature = temperature;
   saving.value = true;
   try {
     if (mode.value === "mock") {
@@ -52,6 +62,7 @@ async function onSave(): Promise<void> {
     } else {
       const saved = await saveAIConfigFile(JSON.stringify(config.value));
       config.value = mergeConfig(config.value, saved).config;
+      temperatureInput.value = config.value.temperature?.toString() ?? "";
       saveAIConfig(config.value, true);
     }
     message.value = "设置已保存，AI 登记、简历和申请材料将共用此配置";
@@ -87,6 +98,21 @@ async function onSave(): Promise<void> {
           :disabled="loading || saving"
           placeholder="填写模型控制台中可用的模型 ID"
         />
+      </div>
+      <div class="field">
+        <label for="settings-temperature">温度参数（可选）</label>
+        <input
+          id="settings-temperature"
+          v-model="temperatureInput"
+          type="text"
+          inputmode="decimal"
+          :disabled="loading || saving"
+          autocomplete="off"
+          placeholder="留空使用模型默认值，例如：1"
+        />
+        <p class="notice">
+          留空时请求不发送 temperature；只有模型明确要求固定温度时才需填写，例如 1。
+        </p>
       </div>
       <div class="field">
         <label for="settings-api-key">API Key</label>
