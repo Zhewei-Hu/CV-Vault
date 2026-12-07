@@ -1,0 +1,28 @@
+# 依赖与构建产物
+node_modules/
+dist/
+target/
+src-tauri/target/
+
+# 本地环境与 AI 密钥（切勿提交）
+.env
+.env.*
+!.env.example
+*.local
+**/ai.config.json
+*.ai.config.json
+
+# SQLite、证明材料与个人运行数据
+data/
+src-tauri/data/
+release/**/data/
+*.db
+*.db-shm
+*.db-wal
+
+# 隔离测试产生的会话、文件和浏览器缓存
+qa/
+
+# 系统文件
+.DS_Store
+Thumbs.db

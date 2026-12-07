@@ -1,0 +1,285 @@
+<script setup lang="ts">
+// 主界面：本地账号门禁 → 个人信息引导 → 八个工作标签页。
+// 登录 token 用于重启恢复；退出后立即吊销后端会话并清空页面中的个人数据。
+import { onMounted, ref } from "vue";
+import type { AuthSession, AuthUser, Entry, Profile } from "./types";
+import {
+  backendMode,
+  createEntry,
+  currentAccount,
+  deleteEntry,
+  exportBackup,
+  importBackup,
+  listEntries,
+  loadAuthToken,
+  loadProfile,
+  logoutAccount,
+  saveProfile,
+  clearAuthToken,
+  updateEntry,
+  type BackendMode
+} from "./services/data";
+import AuthPage from "./components/AuthPage.vue";
+import EntryForm from "./components/entry/EntryForm.vue";
+import Timeline from "./components/Timeline.vue";
+import AIChat from "./components/AIChat.vue";
+import ResumeGenerator from "./components/ResumeGenerator.vue";
+import ProfileForm from "./components/ProfileForm.vue";
+import Dashboard from "./components/Dashboard.vue";
+import MaterialsPage from "./components/MaterialsPage.vue";
+import SettingsPage from "./components/SettingsPage.vue";
+import { downloadText } from "./utils/download";
+
+type Tab = "profile" | "home" | "timeline" | "form" | "ai" | "resume" | "materials" | "settings";
+
+// 界面状态
+const tab = ref<Tab>("home");
+const entries = ref<Entry[]>([]);
+const editing = ref<Entry | null>(null);
+const notice = ref("");
+const profile = ref<Profile | null>(null);
+/** 是否处于首次完善资料流程；账号预填姓名不等于已完成个人信息登记 */
+const profileOnboarding = ref(false);
+
+// 登录状态：authChecked 防止启动时登录页与工作区闪烁切换
+const authChecked = ref(false);
+const currentUser = ref<AuthUser | null>(null);
+
+/** 后端模式徽标：桌面 / 服务端（网页·手机）/ 浏览器降级 */
+const mode = ref<BackendMode>("mock");
+const MODE_LABELS: Record<BackendMode, string> = {
+  tauri: "桌面模式 · SQLite 本地存储",
+  server: "服务端模式 · 网页 / 手机共用后端",
+  mock: "浏览器预览 · localStorage 降级存储"
+};
+
+/** 重新拉取时间线数据 */
+async function refresh(): Promise<void> {
+  entries.value = await listEntries();
+}
+
+/** 登录后的统一初始化：账号信息预填档案 → 首次使用引导 → 加载成果。 */
+async function openWorkspace(): Promise<void> {
+  if (!currentUser.value) return;
+  let loaded = await loadProfile();
+  const needsOnboarding = !loaded.name;
+  profileOnboarding.value = needsOnboarding;
+  if (needsOnboarding) {
+    loaded = {
+      ...loaded,
+      name: currentUser.value.name,
+      email: loaded.email || currentUser.value.email
+    };
+    await saveProfile(loaded);
+  }
+  profile.value = loaded;
+  // 用预填前的状态决定引导，避免账号姓名让系统误判为已完善资料
+  tab.value = needsOnboarding ? "profile" : "home";
+  await refresh();
+}
+
+async function onAuthenticated(session: AuthSession): Promise<void> {
+  currentUser.value = session.user;
+  notice.value = "";
+  await openWorkspace();
+}
+
+async function onLogout(): Promise<void> {
+  const token = loadAuthToken();
+  try {
+    if (token) await logoutAccount(token);
+  } catch {
+    // 即使服务暂时不可用，也清理本地登录态，避免账号停留在共享设备上
+  } finally {
+    clearAuthToken();
+    currentUser.value = null;
+    profile.value = null;
+    profileOnboarding.value = false;
+    entries.value = [];
+    editing.value = null;
+    tab.value = "home";
+  }
+}
+
+/** 个人信息保存：解锁标签页并跳到首页 */
+function onProfileSaved(p: Profile): void {
+  profile.value = p;
+  profileOnboarding.value = false;
+  notice.value = "个人信息已保存";
+  tab.value = "home";
+}
+
+/** 表单提交：编辑态走更新，否则新增；完成后回到时间线 */
+async function onSubmit(entry: Entry): Promise<void> {
+  if (editing.value) {
+    await updateEntry(entry);
+    editing.value = null;
+    notice.value = "已保存修改";
+  } else {
+    await createEntry(entry);
+    notice.value = "已录入一条成果";
+  }
+  await refresh();
+  tab.value = "timeline";
+}
+
+function onEdit(entry: Entry): void {
+  editing.value = entry;
+  tab.value = "form";
+}
+
+function onCancelEdit(): void {
+  editing.value = null;
+  tab.value = "timeline";
+}
+
+async function onRemove(id: string): Promise<void> {
+  await deleteEntry(id);
+  await refresh();
+  notice.value = "已删除";
+}
+
+// ---------- 备份导出 / 导入 ----------
+
+/** 导出：生成 JSON 字符串后以文件下载的方式交给用户 */
+async function onExport(): Promise<void> {
+  const json = await exportBackup();
+  downloadText(
+    `cv-vault-backup-${new Date().toISOString().slice(0, 10)}.json`,
+    json,
+    "application/json;charset=utf-8"
+  );
+  notice.value = "备份已导出（JSON）";
+}
+
+const fileInput = ref<HTMLInputElement | null>(null);
+
+function onImportClick(): void {
+  fileInput.value?.click();
+}
+
+/** 完整覆盖导入；确认后再读取文件，取消时不产生任何修改。 */
+async function onImportFile(e: Event): Promise<void> {
+  const input = e.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (!file) return;
+  const confirmed = window.confirm(
+    `导入「${file.name}」将完全覆盖当前成果、个人信息和证明材料，且不会与现有档案合并。\n\n建议先导出当前备份。是否继续？`
+  );
+  if (!confirmed) {
+    input.value = "";
+    return;
+  }
+  try {
+    if (file.size > 128 * 1024 * 1024) throw new Error("备份超过 128MB，请拆分材料后再导入");
+    const summary = await importBackup(await file.text());
+    notice.value =
+      `已覆盖为备份内容：${summary.entries} 条成果、${summary.attachments} 份支撑材料` +
+      (summary.missingAttachments ? `；${summary.missingAttachments} 份材料待补` : "") +
+      (summary.profileImported ? "；个人信息已恢复" : "；个人信息为空");
+    profile.value = await loadProfile();
+    profileOnboarding.value = !profile.value.name;
+    editing.value = null;
+    await refresh();
+    tab.value = profileOnboarding.value ? "profile" : "timeline";
+  } catch (err) {
+    notice.value = `导入失败：${String(err)}`;
+  } finally {
+    input.value = "";
+  }
+}
+
+onMounted(async () => {
+  mode.value = await backendMode();
+  const token = loadAuthToken();
+  if (token) {
+    try {
+      const user = await currentAccount(token);
+      if (user) {
+        currentUser.value = user;
+        await openWorkspace();
+      } else {
+        clearAuthToken();
+      }
+    } catch {
+      // 后端暂不可用时退回登录页，不把未校验的 token 当作已登录
+      clearAuthToken();
+    }
+  }
+  authChecked.value = true;
+});
+</script>
+
+<template>
+  <AuthPage v-if="authChecked && !currentUser" @authenticated="onAuthenticated" />
+
+  <div v-else-if="authChecked && currentUser" class="app">
+    <header class="site-header">
+      <div class="brand">
+        <div class="brand-logo">CV</div>
+        <div class="brand-text">
+          <h1>履历保险库</h1>
+          <span class="brand-sub">{{ MODE_LABELS[mode] }}</span>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span class="account-label" :title="currentUser.email">{{ currentUser.name }}</span>
+        <button class="secondary" @click="onImportClick">导入备份</button>
+        <button class="secondary" @click="onExport">导出备份</button>
+        <button class="secondary" @click="onLogout">退出</button>
+        <input
+          ref="fileInput"
+          type="file"
+          accept=".json,application/json"
+          class="hidden-input"
+          @change="onImportFile"
+        />
+      </div>
+    </header>
+
+    <nav class="tabs">
+      <button :class="{ active: tab === 'profile' }" @click="tab = 'profile'">个人信息</button>
+      <template v-if="profile && !profileOnboarding">
+        <button :class="{ active: tab === 'home' }" @click="tab = 'home'">首页</button>
+        <button :class="{ active: tab === 'timeline' }" @click="tab = 'timeline'">时间线</button>
+        <button :class="{ active: tab === 'form' }" @click="tab = 'form'">
+          {{ editing ? "编辑成果" : "录入成果" }}
+        </button>
+        <button :class="{ active: tab === 'ai' }" @click="tab = 'ai'">AI 助手</button>
+        <button :class="{ active: tab === 'resume' }" @click="tab = 'resume'">生成简历</button>
+        <button :class="{ active: tab === 'materials' }" @click="tab = 'materials'">材料与申请</button>
+        <button :class="{ active: tab === 'settings' }" @click="tab = 'settings'">设置</button>
+      </template>
+    </nav>
+
+    <ProfileForm
+      v-if="tab === 'profile'"
+      :onboarding="profileOnboarding"
+      @saved="onProfileSaved"
+    />
+    <div v-else-if="tab === 'home'" class="dashboard-wrap">
+      <Dashboard :entries="entries" :profile="profile" @navigate="(t) => (tab = t)" />
+    </div>
+    <div v-else-if="tab === 'timeline'" class="panel">
+      <Timeline :entries="entries" @edit="onEdit" @remove="onRemove" />
+    </div>
+    <EntryForm
+      v-else-if="tab === 'form'"
+      :editing="editing"
+      @submit="onSubmit"
+      @cancel="onCancelEdit"
+    />
+    <AIChat
+      v-else-if="tab === 'ai'"
+      @saved="(n) => { notice = `AI 助手已更新 ${n} 条成果`; refresh(); }"
+      @open-settings="tab = 'settings'"
+    />
+    <ResumeGenerator v-else-if="tab === 'resume'" :entries="entries" />
+    <SettingsPage v-else-if="tab === 'settings'" />
+    <MaterialsPage v-else />
+
+    <p class="notice">{{ notice }}</p>
+  </div>
+
+  <div v-else class="auth-loading">正在打开履历保险库…</div>
+</template>

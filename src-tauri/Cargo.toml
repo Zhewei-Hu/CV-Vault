@@ -1,0 +1,39 @@
+[package]
+name = "cv-vault"
+version = "0.1.0"
+edition = "2021"
+description = "本地优先的个人大学履历与成果管理系统"
+# 存在两个二进制（桌面应用 + 独立服务端），cargo run 需要明确默认目标
+default-run = "cv-vault"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["protocol-asset"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# 备份内的附件使用 Base64，避免 JSON 字节数组造成数倍体积膨胀
+base64 = "0.22"
+# 申请材料包：只启用 deflate，不引入无关压缩格式
+zip = { version = "2", default-features = false, features = ["deflate"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+# AI 模块 HTTP 客户端；rustls-tls 避免依赖系统 OpenSSL
+reqwest = { version = "0.12", features = ["json", "rustls-tls"] }
+# 独立 HTTP 服务端（网页端 / 手机端共用后端）：REST + 静态托管 + CORS
+axum = "0.8"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tower-http = { version = "0.6", features = ["cors"] }
+# Excel 成绩表解析（自由导入）：xlsx / xls / ods 自动识别
+calamine = "0.39"
+# 本地账号：密码加盐哈希 + 操作系统安全随机数（salt / session token）
+sha2 = "0.10"
+getrandom = "0.2"
+pdf-extract = "0.12.1"
+quick-xml = "0.42.0"
+
+# 独立 HTTP 服务端二进制：网页端与手机端连接此服务使用完整功能。
+# 运行：cargo run --bin cv-vault-server（或 npm run dev:server）
+[[bin]]
+name = "cv-vault-server"
+path = "src/bin/server.rs"

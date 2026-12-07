@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>张三 · 后端开发工程师（校招）</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    padding: 24px 12px;
+    background: #eef1f5;
+    color: #22303f;
+    font-family: "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", Arial, sans-serif;
+    font-size: 13px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .page {
+    max-width: 760px;
+    margin: 0 auto;
+    background: #ffffff;
+    padding: 36px 42px 32px;
+    box-shadow: 0 4px 20px rgba(38, 58, 84, 0.10);
+  }
+
+  /* ================= 头部 ================= */
+  .header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 24px;
+    padding-bottom: 14px;
+    border-bottom: 2px solid #3d5a80;
+  }
+  .header-main { flex: 1 1 auto; min-width: 0; }
+
+  .name {
+    margin: 0;
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: 3px;
+    line-height: 1.1;
+    color: #2f4a6d;
+  }
+  .intent {
+    margin: 7px 0 0;
+    font-size: 12.5px;
+    font-weight: 600;
+    letter-spacing: .4px;
+    color: #3d5a80;
+  }
+  .intent::before {
+    content: "";
+    display: inline-block;
+    width: 14px;
+    height: 2px;
+    margin-right: 7px;
+    border-radius: 1px;
+    background: #3d5a80;
+    vertical-align: middle;
+  }
+  .edu {
+    margin: 8px 0 0;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: .3px;
+    color: #26374a;
+  }
+  .contact {
+    margin: 5px 0 0;
+    font-size: 12.3px;
+    color: #5d6d7e;
+  }
+  .contact span + span::before {
+    content: "·";
+    margin: 0 7px;
+    color: #b3c1d1;
+  }
+
+  .photo {
+    flex: 0 0 auto;
+    display: block;
+    width: 90px;
+    height: 120px;
+    object-fit: cover;
+    border: 1px solid #b8c9dc;
+    border-radius: 3px;
+    background: #eef2f7;
+  }
+
+  /* ================= 章节 ================= */
+  .section { margin-top: 15px; }
+
+  .section-title {
+    position: relative;
+    margin: 0 0 7px;
+    padding: 0 0 5px 11px;
+    font-size: 14.5px;
+    font-weight: 700;
+    letter-spacing: 1.6px;
+    color: #2f4a6d;
+    border-bottom: 1px solid #e5ebf2;
+  }
+  .section-title::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 2px;
+    width: 4px;
+    height: 15px;
+    border-radius: 2px;
+    background: #3d5a80;
+  }
+
+  /* ================= 条目 ================= */
+  .item {
+    padding-left: 11px;
+    margin-bottom: 9px;
+  }
+  .item:last-child { margin-bottom: 0; }
+
+  .item-head {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .item-title {
+    font-size: 13.2px;
+    font-weight: 600;
+    color: #1f2d3d;
+    letter-spacing: .2px;
+  }
+  .badge {
+    flex: none;
+    padding: 0 6px;
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 16px;
+    letter-spacing: .5px;
+    color: #33547a;
+    background: #eaf0f7;
+    border: 1px solid #ccdaea;
+    border-radius: 3px;
+  }
+  .item-date {
+    margin-left: auto;
+    font-size: 11.8px;
+    color: #75859a;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .item-desc {
+    margin: 2px 0 0;
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: #4d5d6e;
+  }
+
+  /* ================= 个人简介 ================= */
+  .bio {
+    margin: 0;
+    padding-left: 11px;
+    font-size: 12.8px;
+    line-height: 1.75;
+    color: #415263;
+  }
+
+  /* ================= 打印 ================= */
+  @media print {
+    @page { size: A4; margin: 12mm 11mm; }
+    body {
+      padding: 0;
+      background: #ffffff;
+      font-size: 12.6px;
+    }
+    .page {
+      max-width: none;
+      width: auto;
+      margin: 0;
+      padding: 0;
+      box-shadow: none;
+    }
+    .section { page-break-inside: avoid; }
+    .item { page-break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header class="header">
+    <div class="header-main">
+      <h1 class="name">张三</h1>
+      <p class="intent">求职意向：后端开发工程师（校招）</p>
+      <p class="edu">示例大学 · 计算机科学与技术 · 本科 · 2023级</p>
+      <p class="contact">
+        <span>13800000000</span>
+        <span>zhangsan@example.com</span>
+        <span>上海</span>
+        <span>共青团员</span>
+      </p>
+    </div>
+    <img class="photo" src="data:image/png;base64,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Ik4cMRNWH3uacuJYnqNHBSRjOU4cyzNzpbODS1u7+Jonlv9ooElOHEBMOICYcAAx4QBiwgHEhAOICQcQEw4gJhxATDiA2N5uWU/efdmfnvzf8a7bt3fthz8/cPf9B7Ye3HzCL3538Hs//c9Td1/2y98f/PK3/7H54He+fuGnP3bepV94suu6a68+/8bPvPnFl47v27t2x8+e+9EDG58BqDkcR186fu1Nz3Rdd85Ze+646aLDR47d9/B/tx7c8uJLx9930b4z9nQvH+vW1rr3vOPMF1863nXdVVeee90nz7/u5meeP3TsTefuufPmd/3zX0d/89jhPr4oYPa3KoePHLv1zme/+Nm3nOoJj//1yBWXnt113Yfe+4Ynnn5h88Evfe6tt9757POHjnVd9/yhjc/wlc+/bfUXAxTzHsefn37hkgvPPNXfffDRQ1ddec7mKePBR185U3zg4n2P/+3I1nMe/9uRSy/e18uLAcoIx94zuqMvb/zhzL1rd9168eZfH/3gximj67qHHj38iSvO7bru4x8+59ePHTrpZ1jruuMbdzBA1e9xbPeRy87evAc58T2OruueO/jysePdO9++8c86eHjj3qTruqeeefHy9531xydeeSf18vef9eTfX7mLAeo/cZz/xjO+ecMFt//k3zs851ePHPrG9Rdsf+/z9nv+fdONF5x3zsYLeNO5e9ZvuOC79+z0GYAaThybdyXHu+7MM9a+++N//fbxw1sPbj7hkb8c+dYPnt388wN/OPiN6y/51Fef3vrwhx49dOHb9t5167tfOHps396179/33MN+pAKF8KsDgZh/cxSICQcQEw4gJhxATDiAmHAAMeEAYsIBxIQDiAkHEBMOICYcQEw4gJhwADHhAGLCAcSEA4gJBxATDiAmHECX+j9o7nUQ6vJWOAAAAABJRU5ErkJggg==" alt="证件照">
+  </header>
+
+  <section class="section">
+    <h2 class="section-title">个人简介</h2>
+    <p class="bio">计算机专业本科生，具备后端实习、全栈项目与科研训练经历；做事严谨，重视工程质量与团队协作。</p>
+  </section>
+
+  <section class="section">
+    <h2 class="section-title">实习经历</h2>
+    <div class="item">
+      <div class="item-head">
+        <span class="item-title">某互联网公司后端开发实习</span>
+        <span class="item-date">2025.07 – 2025.09</span>
+      </div>
+      <p class="item-desc">参与订单系统重构，负责缓存层设计。</p>
+    </div>
+  </section>
+
+  <section class="section">
+    <h2 class="section-title">项目经验</h2>
+    <div class="item">
+      <div class="item-head">
+        <span class="item-title">校园二手交易平台（个人项目）</span>
+        <span class="item-date">2025.11 – 2026.01</span>
+      </div>
+      <p class="item-desc">Vue + Node 全栈开发，含发布与订单模块。</p>
+    </div>
+  </section>
+
+  <section class="section">
+    <h2 class="section-title">技能证书</h2>
+
+    <div class="item">
+      <div class="item-head">
+        <span class="item-title">CET-6 成绩单（530 分）</span>
+        <span class="item-date">2026.06</span>
+      </div>
+      <p class="item-desc">大学英语六级考试。</p>
+    </div>
+
+    <div class="item">
+      <div class="item-head">
+        <span class="item-title">校级优秀学生干部</span>
+        <span class="badge">校级</span>
+        <span class="item-date">2026.06</span>
+      </div>
+      <p class="item-desc">2025-2026 学年优秀学生干部。</p>
+    </div>
+
+    <div class="item">
+      <div class="item-head">
+        <span class="item-title">校级三好学生荣誉证书</span>
+        <span class="badge">校级</span>
+        <span class="item-date">2025.12</span>
+      </div>
+      <p class="item-desc">2024-2025 学年校级三好学生。</p>
+    </div>
+
+    <div class="item">
+      <div class="item-head">
+        <span class="item-title">计算机二级（NCRE）证书</span>
+        <span class="item-date">2025.09</span>
+      </div>
+      <p class="item-desc">全国计算机等级考试二级。</p>
+    </div>
+  </section>
+
+  <section class="section">
+    <h2 class="section-title">竞赛获奖</h2>
+
+    <div class="item">
+      <div class="item-head">
+        <span class="item-title">全国大学生英语竞赛 校级二等奖</span>
+        <span class="badge">校级</span>
+        <span class="item-date">2026.05</span>
+      </div>
+      <p class="item-desc">负责英语阅读与写作部分的系统训练。</p>
+    </div>
+
+    <div class="item">
+      <div class="item-head">
+        <span class="item-title">蓝桥杯软件赛 省级一等奖</span>
+        <span class="badge">省级</span>
+        <span class="item-date">2026.04</span>
+      </div>
+      <p class="item-desc">蓝桥杯全国软件和信息技术专业人才大赛。</p>
+    </div>
+
+    <div class="item">
+      <div class="item-head">
+        <span class="item-title">全国大学生数学建模竞赛 省级二等奖</span>
+        <span class="badge">省级</span>
+        <span class="item-date">2025.09.14 – 2025.09.17</span>
+      </div>
+      <p class="item-desc">负责模型构建与论文撰写。</p>
+    </div>
+  </section>
+
+  <section class="section">
+    <h2 class="section-title">科研经历</h2>
+    <div class="item">
+      <div class="item-head">
+        <span class="item-title">大学生创新创业训练计划（国家级立项）</span>
+        <span class="badge">国家级</span>
+        <span class="item-date">2025.03 – 2026.04</span>
+      </div>
+      <p class="item-desc">基于图神经网络的校园活动推荐系统。</p>
+    </div>
+  </section>
+
+  <section class="section">
+    <h2 class="section-title">课程成绩</h2>
+    <div class="item">
+      <div class="item-head">
+        <span class="item-title">本科加权平均分 89.2</span>
+        <span class="item-date">2026.06</span>
+      </div>
+      <p class="item-desc">GPA 3.8 / 4.0，专业排名前 8%。</p>
+    </div>
+  </section>
+
+  <section class="section">
+    <h2 class="section-title">志愿服务</h2>
+    <div class="item">
+      <div class="item-head">
+        <span class="item-title">暑期云南支教志愿服务</span>
+        <span class="item-date">2025.07.10 – 2025.07.24</span>
+      </div>
+      <p class="item-desc">乡村小学英语支教，累计 80 志愿时长。</p>
+    </div>
+  </section>
+
+</div>
+</body>
+</html>

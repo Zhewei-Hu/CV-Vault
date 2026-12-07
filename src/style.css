@@ -1,0 +1,827 @@
+:root {
+  --bg: #f6f7f9;
+  --panel: #ffffff;
+  --border: #e3e6ea;
+  --text: #1f2328;
+  --muted: #6b7280;
+  --primary: #2563eb;
+  --primary-soft: #dbeafe;
+  --warn: #d97706;
+  --warn-soft: #fef3c7;
+  --danger: #dc2626;
+  font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.app {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 24px 20px 60px;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 20px;
+}
+
+header h1 {
+  font-size: 22px;
+  margin: 0;
+}
+
+header .badge {
+  font-size: 12px;
+  color: var(--muted);
+  margin-left: 8px;
+}
+
+nav.tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+nav.tabs button {
+  border: 1px solid var(--border);
+  background: var(--panel);
+  padding: 8px 18px;
+  border-radius: 20px;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+nav.tabs button.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 20px;
+}
+
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.chip {
+  border: 1px solid var(--border);
+  background: #fff;
+  border-radius: 16px;
+  padding: 4px 12px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.chip.active {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.entry-card {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin-bottom: 12px;
+  background: #fff;
+}
+
+.entry-card .head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.entry-card .head h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.tag {
+  font-size: 11px;
+  background: #eef2f7;
+  border-radius: 10px;
+  padding: 2px 8px;
+  color: var(--muted);
+}
+
+.tag.category {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.expiring {
+  font-size: 12px;
+  color: var(--warn);
+  background: var(--warn-soft);
+  border-radius: 10px;
+  padding: 2px 8px;
+}
+
+.expired {
+  color: var(--danger);
+  background: #fee2e2;
+}
+
+.meta {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 6px 0;
+}
+
+.desc {
+  font-size: 13px;
+  margin: 4px 0;
+}
+
+.actions {
+  margin-top: 8px;
+  display: flex;
+  gap: 12px;
+}
+
+.link-btn {
+  border: none;
+  background: none;
+  color: var(--primary);
+  cursor: pointer;
+  font-size: 12px;
+  padding: 0;
+}
+
+.link-btn.danger {
+  color: var(--danger);
+}
+
+form .row {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+form label {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+
+form .field {
+  margin-bottom: 14px;
+  flex: 1;
+  min-width: 220px;
+}
+
+input,
+select,
+textarea {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 14px;
+  font-family: inherit;
+}
+
+textarea {
+  min-height: 72px;
+  resize: vertical;
+}
+
+button.primary {
+  background: var(--primary);
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  padding: 10px 22px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+button.secondary {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 16px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.notice {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 10px;
+}
+
+.empty {
+  text-align: center;
+  color: var(--muted);
+  padding: 40px 0;
+  font-size: 14px;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.account-label {
+  max-width: 120px;
+  overflow: hidden;
+  color: #fff;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.auth-loading {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+
+.hidden-input {
+  display: none;
+}
+
+/* ---------- AI 助手聊天面板 ---------- */
+
+.ai-settings-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.ai-settings {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 14px;
+  margin-bottom: 14px;
+  background: #fafbfc;
+}
+
+.chat-area {
+  max-height: 420px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 14px;
+  margin-bottom: 12px;
+  background: #fafbfc;
+}
+
+.msg {
+  display: flex;
+  margin-bottom: 12px;
+  flex-direction: column;
+}
+
+.msg.user {
+  align-items: flex-end;
+}
+
+.msg.assistant {
+  align-items: flex-start;
+}
+
+.bubble {
+  max-width: 78%;
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-size: 14px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.msg.user .bubble {
+  background: var(--primary);
+  color: #fff;
+  border-bottom-right-radius: 4px;
+}
+
+.msg.assistant .bubble {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-bottom-left-radius: 4px;
+}
+
+.bubble.loading {
+  color: var(--muted);
+}
+
+.draft-card {
+  margin-top: 8px;
+  border: 1px solid var(--primary);
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: #fff;
+  max-width: 78%;
+}
+
+/* 已入库资料卡：字段紧凑排列，修改后直接保存 */
+.draft-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.draft-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.draft-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.draft-field.grow {
+  flex: 1;
+  min-width: 140px;
+}
+
+.draft-field label {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.draft-field input,
+.draft-field select {
+  padding: 4px 8px;
+  font-size: 13px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--text);
+}
+
+.draft-field input:focus,
+.draft-field select:focus {
+  outline: none;
+  border-color: var(--primary);
+}
+
+.attachment-path {
+  font-size: 12px;
+  color: var(--muted);
+  word-break: break-all;
+}
+
+/* 录入表单里的证明文件选择按钮与错误提示 */
+.attachment-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.upload-error {
+  font-size: 12px;
+  color: var(--danger);
+}
+
+.chat-input {
+  display: flex;
+  gap: 10px;
+  align-items: flex-end;
+}
+
+.chat-input textarea {
+  flex: 1;
+  min-height: 44px;
+  max-height: 120px;
+}
+
+.notice.error {
+  color: var(--danger);
+}
+
+.checkbox-field label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.checkbox-field input[type="checkbox"] {
+  width: auto;
+}
+
+/* ---------- 手机端适配（≤640px：卡片与表单纵向排，聊天区全宽） ---------- */
+
+@media (max-width: 640px) {
+  .app {
+    padding: 12px;
+  }
+
+  header h1 {
+    font-size: 20px;
+  }
+
+  /* 表单行纵向排列，输入框占满宽度 */
+  form .row {
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .field {
+    min-width: 0;
+  }
+
+  /* 聊天气泡与资料卡占满屏宽 */
+  .msg .bubble,
+  .draft-card {
+    max-width: 100%;
+  }
+
+  /* 资料卡内的字段行纵向排列，手机上一行一个字段更好点按 */
+  .draft-row {
+    flex-direction: column;
+  }
+
+  /* 聊天输入区纵向：输入框在上、按钮在下 */
+  .chat-input {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .chat-input .primary {
+    width: 100%;
+  }
+}
+
+/* ---------- 简历生成器面板 ---------- */
+
+.resume-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 20px;
+}
+
+.resume-left,
+.resume-right {
+  min-width: 0;
+}
+
+/* 条目勾选清单：按类别分组，可滚动 */
+.checklist {
+  max-height: 320px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: #fafbfc;
+}
+
+.checklist-group h4 {
+  margin: 8px 0 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.checklist-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.checklist-item input[type="checkbox"] {
+  width: auto;
+  flex-shrink: 0;
+}
+
+/* 预览区头部：标题 + 导出按钮一行 */
+.preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+/* 渲染预览：模拟纸张效果，内容即模板输出的带样式 HTML */
+.resume-preview {
+  max-height: 560px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 24px 28px;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+}
+
+/* 手机端：简历面板改为单列纵向 */
+@media (max-width: 640px) {
+  .resume-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .resume-preview {
+    max-height: 380px;
+  }
+}
+
+/* ---------- 首页工作台（Dashboard） ---------- */
+
+/* 统计卡网格：自适应列宽，手机端自动收紧 */
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.stat-card {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 14px 10px;
+  text-align: center;
+  background: #fff;
+  cursor: pointer;
+}
+
+.stat-card:hover {
+  border-color: var(--primary);
+}
+
+.stat-card.total {
+  background: var(--primary);
+  color: #fff;
+  border-color: var(--primary);
+}
+
+.stat-count {
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.stat-label {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.stat-card.total .stat-label {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+/* 空状态：档案为空时的引导文案 */
+.empty-state {
+  text-align: center;
+  color: var(--muted);
+  font-size: 14px;
+  padding: 18px 0;
+}
+
+/* 快捷操作按钮组 */
+.quick-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* 时间线搜索框：跟在类别 chips 后面，自适应宽度 */
+.search-input {
+  margin-left: auto;
+  padding: 4px 10px;
+  font-size: 13px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  max-width: 180px;
+}
+
+.search-input:focus {
+  outline: none;
+  border-color: var(--primary);
+}
+
+@media (max-width: 640px) {
+  .search-input {
+    max-width: none;
+    width: 100%;
+    margin-left: 0;
+    margin-top: 8px;
+  }
+}
+
+/* ---------- AI 技能管理与自由导入 ---------- */
+
+/* 技能区块：设置面板内嵌 */
+.skills-block {
+  margin-top: 14px;
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+
+.skills-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.skills-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.skill-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+  font-size: 13px;
+}
+
+.skill-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.skill-toggle input[type="checkbox"] {
+  width: auto;
+}
+
+.skill-name {
+  font-weight: 500;
+}
+
+.skill-desc {
+  flex: 1;
+  color: var(--muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 邮件粘贴区：聊天输入区上方的展开面板 */
+.email-box {
+  margin-bottom: 10px;
+}
+
+.email-box textarea {
+  min-height: 120px;
+}
+
+/* 聊天输入按钮组：发送 + 导入成绩表 + 粘贴邮件 纵向排列 */
+.chat-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+@media (max-width: 640px) {
+  .chat-buttons {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .chat-buttons .primary,
+  .chat-buttons .secondary {
+    flex: 1;
+  }
+}
+
+/* 生成模式切换按钮：激活态 */
+button.secondary.active {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+/* ---------- 网站化品牌顶栏 ---------- */
+
+body {
+  background: linear-gradient(180deg, #eef3ff 0, var(--bg) 280px);
+}
+
+.app {
+  max-width: 1080px;
+}
+
+.site-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  background: linear-gradient(135deg, #1e3a8a, #2563eb);
+  border-radius: 14px;
+  padding: 18px 22px;
+  margin-bottom: 20px;
+  box-shadow: 0 4px 14px rgba(30, 58, 138, 0.18);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.brand-logo {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.18);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 17px;
+  color: #fff;
+  letter-spacing: 1px;
+}
+
+.brand-text h1 {
+  color: #fff;
+  font-size: 22px;
+  margin: 0;
+}
+
+.brand-sub {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.site-header .header-actions .secondary {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #fff;
+}
+
+.site-header .header-actions .secondary:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+/* 面板统一加柔和阴影 */
+.panel {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+}
+
+/* 个人侧写卡片 */
+.portrait-card {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px 14px;
+  margin-bottom: 16px;
+  background: #fafbfc;
+}
+
+.portrait-card h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+
+.portrait-line {
+  margin: 3px 0;
+  font-size: 13px;
+  color: var(--text);
+}
+
+@media (max-width: 640px) {
+  .site-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 16px;
+  }
+
+  .site-header .header-actions {
+    width: 100%;
+  }
+
+  .site-header .header-actions .secondary {
+    flex: 1;
+  }
+}
