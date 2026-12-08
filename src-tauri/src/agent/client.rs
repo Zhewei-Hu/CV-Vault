@@ -24,7 +24,7 @@ fn request_error(error: reqwest::Error, context: &str) -> String {
 #[derive(Serialize)]
 struct ChatRequest {
     model: String,
-    messages: Vec<ChatMessage>,
+    messages: Vec<serde_json::Value>,
     /// 未配置时不发送 temperature，避免覆盖模型服务商的默认值或特殊约束。
     #[serde(skip_serializing_if = "Option::is_none")]
     temperature: Option<f32>,
@@ -50,29 +50,16 @@ struct ResponseMessage {
     tool_calls: Option<Vec<ToolCall>>,
 }
 
-/// 调用大模型聊天接口，返回结构化回复（文本 + 可选工具调用）。
-/// 每次调用无状态：完整历史（含工具消息）由 conversation.rs 维护并整体发送。
-pub async fn chat_once(
+/// 文本与视觉通道共用网络、工具和错误处理。
+async fn send_messages(
     config: &AIConfig,
-    system_prompt: &str,
-    history: &[ChatMessage],
+    messages: Vec<serde_json::Value>,
     function_tools: &[serde_json::Value],
 ) -> Result<AgentReply, String> {
     if config.api_key.trim().is_empty() {
         return Err("请先配置 API Key（界面填写或 ai.config.json 配置文件）".to_string());
     }
 
-    // 组装消息：系统提示词 + 历史对话（含工具调用与工具结果）
-    let mut messages = Vec::with_capacity(history.len() + 1);
-    messages.push(ChatMessage {
-        role: "system".to_string(),
-        content: Some(system_prompt.to_string()),
-        tool_calls: None,
-        tool_call_id: None,
-    });
-    messages.extend_from_slice(history);
-
-    // 工具列表 = function 工具 + 可选智谱服务端联网搜索
     let mut tools = function_tools.to_vec();
     if config.enable_web_search {
         tools.push(serde_json::json!({
@@ -128,6 +115,56 @@ pub async fn chat_once(
     })
 }
 
+/// 普通文本通道：完整历史由 conversation.rs 维护并整体发送。
+pub async fn chat_once(
+    config: &AIConfig,
+    system_prompt: &str,
+    history: &[ChatMessage],
+    function_tools: &[serde_json::Value],
+) -> Result<AgentReply, String> {
+    let mut chat_messages = Vec::with_capacity(history.len() + 1);
+    chat_messages.push(ChatMessage {
+        role: "system".to_string(),
+        content: Some(system_prompt.to_string()),
+        tool_calls: None,
+        tool_call_id: None,
+    });
+    chat_messages.extend_from_slice(history);
+    let messages = chat_messages
+        .iter()
+        .map(serde_json::to_value)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("序列化聊天消息失败: {e}"))?;
+    send_messages(config, messages, function_tools).await
+}
+
+/// 用户参考模板专用视觉通道，不影响其他 Agent 的文本消息结构。
+pub async fn chat_once_with_images(
+    config: &AIConfig,
+    system_prompt: &str,
+    user_prompt: &str,
+    images: &[String],
+) -> Result<AgentReply, String> {
+    if images.is_empty() || images.len() > 3 {
+        return Err("参考模板需要 1～3 张页面图".to_string());
+    }
+    let mut content = vec![serde_json::json!({ "type": "text", "text": user_prompt })];
+    for image in images {
+        if !image.starts_with("data:image/") {
+            return Err("参考页面图格式无效".to_string());
+        }
+        content.push(serde_json::json!({
+            "type": "image_url",
+            "image_url": { "url": image }
+        }));
+    }
+    let messages = vec![
+        serde_json::json!({ "role": "system", "content": system_prompt }),
+        serde_json::json!({ "role": "user", "content": content }),
+    ];
+    send_messages(config, messages, &[]).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::ChatRequest;
@@ -150,9 +187,6 @@ mod tests {
     #[test]
     fn configured_temperature_is_serialized() {
         let value = serde_json::to_value(request_with_temperature(Some(1.0))).unwrap();
-        assert_eq!(
-            value.get("temperature").and_then(|v| v.as_f64()),
-            Some(1.0)
-        );
+        assert_eq!(value.get("temperature").and_then(|v| v.as_f64()), Some(1.0));
     }
 }

@@ -327,9 +327,15 @@ onMounted(async () => {
             @saved="(n) => { notice = `AI 助手已更新 ${n} 条成果`; refresh(); }"
             @open-settings="tab = 'settings'"
           />
-          <ResumeGenerator v-else-if="tab === 'resume'" :entries="entries" />
           <SettingsPage v-else-if="tab === 'settings'" />
-          <MaterialsPage v-else />
+          <MaterialsPage v-else-if="tab === 'materials'" />
+          <!-- 简历页仅隐藏不销毁：切换标签后 AI 生成与进度仍在后台继续。 -->
+          <ResumeGenerator
+            v-if="profile && !profileOnboarding"
+            v-show="tab === 'resume'"
+            :active="tab === 'resume'"
+            :entries="entries"
+          />
 
           <p class="notice">{{ notice }}</p>
         </div>

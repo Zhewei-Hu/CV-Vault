@@ -220,6 +220,14 @@ struct AIResumeRequest {
     has_photo: bool,
     #[serde(default)]
     instructions: Option<String>,
+    #[serde(default)]
+    reference_images: Vec<String>,
+    #[serde(default)]
+    reference_text: Option<String>,
+    #[serde(default)]
+    reference_layout: Option<String>,
+    #[serde(default)]
+    base_html: Option<String>,
 }
 
 /// AI 简历生成：模型学习模板设计语言后直接输出完整 HTML（与桌面端同一实现）
@@ -233,6 +241,10 @@ async fn ai_generate_resume(
         &req.template_xml,
         req.has_photo,
         req.instructions.as_deref(),
+        &req.reference_images,
+        req.reference_text.as_deref(),
+        req.reference_layout.as_deref(),
+        req.base_html.as_deref(),
     )
     .await?;
     Ok(Json(result))

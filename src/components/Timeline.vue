@@ -31,6 +31,15 @@ const filtered = computed(() => {
     .sort((a, b) => b.startDate.localeCompare(a.startDate));
 });
 
+const activeFilterLabel = computed(
+  () => filterOptions.find((option) => option.value === activeFilter.value)?.label ?? "全部"
+);
+
+function resetFilters(): void {
+  keyword.value = "";
+  activeFilter.value = "all";
+}
+
 function formatRange(entry: Entry): string {
   return entry.endDate ? `${entry.startDate} ~ ${entry.endDate}` : entry.startDate;
 }
@@ -52,11 +61,35 @@ function fileName(path: string): string {
       >
         {{ option.label }}
       </button>
-      <input v-model="keyword" class="search-input" placeholder="搜索标题、描述或标签…" />
+      <input
+        v-model="keyword"
+        type="search"
+        class="search-input"
+        aria-label="搜索时间线"
+        placeholder="搜索标题、描述或标签…"
+      />
     </div>
 
-    <div v-if="filtered.length === 0" class="empty">
-      {{ keyword || activeFilter !== "all" ? "没有匹配的记录" : "还没有记录，请先录入成果" }}
+    <div v-if="props.entries.length === 0" class="empty">
+      还没有记录，请先录入成果
+    </div>
+
+    <div
+      v-else-if="filtered.length === 0"
+      class="empty search-empty"
+      role="status"
+      aria-live="polite"
+    >
+      <strong class="empty-title">未找到匹配的成果</strong>
+      <p v-if="keyword.trim()">
+        没有找到与“{{ keyword.trim() }}”匹配的记录
+        <template v-if="activeFilter !== 'all'">（当前分类：{{ activeFilterLabel }}）</template>。
+      </p>
+      <p v-else>“{{ activeFilterLabel }}”分类下暂无记录。</p>
+      <p class="search-empty-hint">可以尝试其他关键词，或清除搜索和分类筛选。</p>
+      <button type="button" class="secondary" @click="resetFilters">
+        清除搜索与筛选
+      </button>
     </div>
 
     <article v-for="entry in filtered" :key="entry.id" class="entry-card">

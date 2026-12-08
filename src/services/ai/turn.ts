@@ -81,10 +81,18 @@ export interface GeneratedResume {
   html: string;
 }
 
+export interface ResumeReferencePayload {
+  pageImages: string[];
+  text: string;
+  layoutHint?: string;
+  baseHtml?: string;
+}
+
 /**
  * AI 简历生成：把模板 XML 作为设计范例交给模型学习，
  * 由模型直接输出完整带样式的 HTML。证件照以 __PHOTO__ 占位，
  * 前端替换为真实 data URI 后预览 / 下载。
+ * onProgress 报告真实处理阶段：读取配置、连接服务、等待模型、接收结果。
  */
 export async function generateResume(
   uiConfig: AIConfig,
@@ -92,19 +100,30 @@ export async function generateResume(
   entries: Entry[],
   templateXml: string,
   hasPhoto: boolean,
-  instructions?: string
+  instructions?: string,
+  onProgress?: (progress: number) => void,
+  reference?: ResumeReferencePayload
 ): Promise<string> {
+  onProgress?.(10);
   const config = await effectiveConfig(uiConfig);
+  onProgress?.(25);
   const mode = await backendMode();
+  onProgress?.(40);
+  // 照片只通过 __PHOTO__ 占位符进入简历，不把原始附件路径交给模型。
+  const profileData = profileToMap({ ...profile, photo: undefined });
   let result: GeneratedResume;
   if (mode === "tauri") {
     result = await invoke<GeneratedResume>("ai_generate_resume", {
       config,
       entries,
-      profile: profileToMap(profile),
+      profile: profileData,
       templateXml,
       hasPhoto,
-      instructions: instructions ?? null
+      instructions: instructions ?? null,
+      referenceImages: reference?.pageImages ?? [],
+      referenceText: reference?.text ?? null,
+      referenceLayout: reference?.layoutHint ?? null,
+      baseHtml: reference?.baseHtml ?? null
     });
   } else if (mode === "server") {
     const res = await fetch("/api/ai_resume", {
@@ -113,10 +132,14 @@ export async function generateResume(
       body: JSON.stringify({
         config,
         entries,
-        profile: profileToMap(profile),
+        profile: profileData,
         templateXml,
         hasPhoto,
-        instructions: instructions ?? null
+        instructions: instructions ?? null,
+        referenceImages: reference?.pageImages ?? [],
+        referenceText: reference?.text ?? null,
+        referenceLayout: reference?.layoutHint ?? null,
+        baseHtml: reference?.baseHtml ?? null
       })
     });
     if (!res.ok) {
@@ -126,6 +149,7 @@ export async function generateResume(
   } else {
     throw new Error("AI 生成简历需要桌面模式或服务端模式");
   }
+  onProgress?.(90);
   return result.html;
 }
 

@@ -6,6 +6,7 @@ import { onMounted, ref } from "vue";
 import type { Profile } from "../types";
 import { PROFILE_FIELDS } from "../types";
 import DateField from "./ui/DateField.vue";
+import { normalizePortraitFile } from "../utils/portraitPhoto";
 import {
   backendMode,
   loadProfile,
@@ -35,10 +36,12 @@ const photoInput = ref<HTMLInputElement | null>(null);
 const photoUploading = ref(false);
 const photoStatus = ref("");
 const photoFailed = ref(false);
+const photoWarning = ref(false);
 
 /** 读取持久照片预览；失败必须明确提示，不再静默留下一个破图。 */
 async function loadPhotoPreview(path: string | undefined): Promise<void> {
   photoFailed.value = false;
+  photoWarning.value = false;
   photoStatus.value = "";
   if (!path) {
     photoPreview.value = "";
@@ -61,15 +64,23 @@ onMounted(async () => {
 function pickPhoto(): void {
   notice.value = "";
   photoStatus.value = "";
+  photoWarning.value = false;
   photoInput.value?.click();
 }
 
-/** 选定照片后立即上传并保存 profile.photo，预览和数据库保持一致。 */
+/** 读取原图尺寸并统一裁剪为一寸照 295 × 413，再上传处理后的 JPG。 */
 async function onPhotoPicked(event: Event): Promise<void> {
   const inputEl = event.target as HTMLInputElement;
   const file = inputEl.files?.[0];
   inputEl.value = "";
   if (!file) return;
+  const supportedType = ["image/jpeg", "image/png", "image/webp"].includes(file.type);
+  const supportedExtension = !file.type && /\.(jpe?g|png|webp)$/i.test(file.name);
+  if (!supportedType && !supportedExtension) {
+    photoFailed.value = true;
+    photoStatus.value = "图片格式不支持，请选择 JPG、PNG 或 WebP 图片";
+    return;
+  }
   if (file.size > 4 * 1024 * 1024) {
     photoFailed.value = true;
     photoStatus.value = "照片超过 4MB，请先压缩后再试";
@@ -77,24 +88,32 @@ async function onPhotoPicked(event: Event): Promise<void> {
   }
   photoUploading.value = true;
   photoFailed.value = false;
-  photoStatus.value = "正在上传照片…";
+  photoWarning.value = false;
+  photoStatus.value = "正在读取图片尺寸并处理证件照…";
   try {
+    const result = await normalizePortraitFile(file);
+    photoStatus.value = "正在上传处理后的一寸证件照（295 × 413）…";
     if ((await backendMode()) === "mock") {
-      // 纯浏览器预览没有文件后端，data URL 可直接由 img 解码
-      const reader = new FileReader();
-      profile.value.photo = await new Promise((resolve, reject) => {
-        reader.onload = () => resolve(reader.result as string);
-        reader.onerror = () => reject(new Error("读取照片失败"));
-        reader.readAsDataURL(file);
-      });
+      // 浏览器降级模式直接保存处理后的 data URI，而不是原图。
+      profile.value.photo = result.dataUri;
     } else {
-      profile.value.photo = await uploadAttachment(file);
+      profile.value.photo = await uploadAttachment(result.file);
     }
     await loadPhotoPreview(profile.value.photo);
     await saveProfile(profile.value);
-    if (!photoFailed.value) photoStatus.value = "照片已上传并保存";
+    if (!photoFailed.value) {
+      photoWarning.value = result.cropped;
+      if (result.cropped) {
+        photoStatus.value = `原图 ${result.originalWidth} × ${result.originalHeight}，比例不符合一寸照（25:35）；已居中裁剪为 295 × 413 并保存`;
+      } else if (result.resized) {
+        photoStatus.value = `原图 ${result.originalWidth} × ${result.originalHeight}，比例符合一寸照（25:35）；已缩放为 295 × 413 并保存`;
+      } else {
+        photoStatus.value = "图片尺寸符合一寸照建议（295 × 413），已上传并保存";
+      }
+    }
   } catch (e) {
     photoFailed.value = true;
+    photoWarning.value = false;
     photoStatus.value = e instanceof Error ? e.message : String(e);
   } finally {
     photoUploading.value = false;
@@ -103,11 +122,13 @@ async function onPhotoPicked(event: Event): Promise<void> {
 
 function onPhotoLoad(): void {
   photoFailed.value = false;
-  if (!photoUploading.value) photoStatus.value = "照片已保存";
+  // 不覆盖裁剪比例提示；仅在首次读取已有照片时补充保存状态。
+  if (!photoUploading.value && !photoStatus.value) photoStatus.value = "照片已保存";
 }
 
 function onPhotoError(): void {
   photoFailed.value = true;
+  photoWarning.value = false;
   photoStatus.value = "照片无法显示，请重新上传 JPG、PNG 或 WebP 图片";
 }
 
@@ -115,6 +136,7 @@ async function removePhoto(): Promise<void> {
   profile.value.photo = undefined;
   photoPreview.value = "";
   photoFailed.value = false;
+  photoWarning.value = false;
   await saveProfile(profile.value);
   photoStatus.value = "照片已移除并保存";
 }
@@ -161,7 +183,11 @@ async function onSave(): Promise<void> {
     </div>
 
     <div class="field photo-field">
-      <label>证件照（可选，简历右侧展示；选择后自动保存）</label>
+      <label>证件照（可选，在简历右上角展示；选择后自动裁剪并保存）</label>
+      <p id="photo-size-hint" class="photo-size-hint">
+        请使用一寸证件照：25mm × 35mm，电子版建议约 295 × 413 像素（300dpi）。
+        支持 JPG、PNG、WebP，原图不超过 4MB；比例不符合时会提示并自动居中裁剪，简历只使用处理后的照片。
+      </p>
       <div class="photo-row">
         <img
           v-if="photoPreview"
@@ -173,7 +199,13 @@ async function onSave(): Promise<void> {
         />
         <div v-else class="photo-placeholder">暂无照片</div>
         <div class="photo-actions">
-          <button type="button" class="secondary" :disabled="photoUploading" @click="pickPhoto">
+          <button
+            type="button"
+            class="secondary"
+            :disabled="photoUploading"
+            aria-describedby="photo-size-hint"
+            @click="pickPhoto"
+          >
             {{ photoUploading ? "上传中…" : photoPreview ? "更换照片" : "上传照片" }}
           </button>
           <button v-if="photoPreview" type="button" class="link-btn danger" @click="removePhoto">
@@ -181,7 +213,15 @@ async function onSave(): Promise<void> {
           </button>
         </div>
       </div>
-      <p v-if="photoStatus" class="photo-status" :class="{ error: photoFailed }">{{ photoStatus }}</p>
+      <p
+        v-if="photoStatus"
+        class="photo-status"
+        :class="{ error: photoFailed, warning: photoWarning && !photoFailed }"
+        :role="photoFailed ? 'alert' : 'status'"
+        aria-live="polite"
+      >
+        {{ photoStatus }}
+      </p>
       <input
         ref="photoInput"
         type="file"
@@ -210,9 +250,11 @@ async function onSave(): Promise<void> {
 .row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 @media (max-width: 640px) { .row { grid-template-columns: 1fr; } }
 .photo-row { display: flex; align-items: center; gap: 12px; }
-.photo-preview { width: 72px; height: 96px; object-fit: cover; border: 1px solid var(--border); border-radius: 6px; background: #f1f5f9; }
-.photo-placeholder { width: 72px; height: 96px; display: grid; place-items: center; border: 1px dashed #cbd5e1; border-radius: 6px; color: #94a3b8; background: #f8fafc; font-size: 11px; }
+.photo-preview { width: 75px; height: 105px; object-fit: cover; border: 1px solid var(--border); border-radius: 6px; background: #f1f5f9; }
+.photo-placeholder { width: 75px; height: 105px; display: grid; place-items: center; border: 1px dashed #cbd5e1; border-radius: 6px; color: #94a3b8; background: #f8fafc; font-size: 11px; }
 .photo-actions { display: flex; align-items: center; gap: 10px; }
-.photo-status { margin: 7px 0 0; color: #15803d; font-size: 12px; }
+.photo-size-hint { margin: 4px 0 10px; color: var(--muted); font-size: 12px; line-height: 1.65; }
+.photo-status { margin: 7px 0 0; color: #15803d; font-size: 12px; line-height: 1.6; }
+.photo-status.warning { color: var(--warn); }
 .photo-status.error { color: var(--danger); }
 </style>
