@@ -18,7 +18,7 @@ function esc(text: string): string {
 }
 
 /** 个人信息区：姓名大字 + 教育信息行 + 联系方式行（缺失字段自动省略）。
- * 有照片且模板开启 photo 时改为左右两栏：左侧文字、右侧证件照（约 90px 宽）。 */
+ * 有照片且模板开启 photo 时改为左右两栏：左侧文字、右上角 25mm × 35mm 一寸照。 */
 function renderHeader(
   profile: Profile,
   primary: string,
@@ -45,10 +45,10 @@ ${contact ? `<p style="margin:0;color:#777;font-size:12px;">${contact}</p>` : ""
 ${profile.intention ? `<p style="margin:4px 0 0;color:${primary};font-size:13px;">意向：${esc(profile.intention)}</p>` : ""}`;
   // 照片模式：左右两栏，证件照右侧带主题色描边，打印时清晰
   if (showPhoto && photoDataUri) {
-    return `<div style="display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:18px;text-align:left;">
+    return `<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:18px;text-align:left;">
 <div style="flex:1;min-width:0;">${textBlock}
 </div>
-<img src="${photoDataUri}" alt="证件照" style="width:90px;border:1px solid ${primary};border-radius:4px;padding:2px;flex-shrink:0;"/>
+<img src="${photoDataUri}" alt="一寸证件照" width="95" height="132" style="width:25mm;height:35mm;object-fit:cover;object-position:center;border:1px solid ${primary};border-radius:4px;padding:2px;margin:0;flex-shrink:0;align-self:flex-start;"/>
 </div>`;
   }
   return `<div style="text-align:center;margin-bottom:18px;">${textBlock}

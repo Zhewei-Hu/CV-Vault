@@ -103,6 +103,10 @@ async fn ai_generate_resume(
     template_xml: String,
     has_photo: bool,
     instructions: Option<String>,
+    reference_images: Option<Vec<String>>,
+    reference_text: Option<String>,
+    reference_layout: Option<String>,
+    base_html: Option<String>,
 ) -> Result<agent::resume::GeneratedResume, String> {
     agent::resume::generate(
         &config,
@@ -111,6 +115,10 @@ async fn ai_generate_resume(
         &template_xml,
         has_photo,
         instructions.as_deref(),
+        reference_images.as_deref().unwrap_or(&[]),
+        reference_text.as_deref(),
+        reference_layout.as_deref(),
+        base_html.as_deref(),
     )
     .await
 }

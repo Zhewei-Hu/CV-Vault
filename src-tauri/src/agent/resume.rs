@@ -5,8 +5,8 @@
 //! 证件照以 __PHOTO__ 占位符形式存在，由前端替换成真实 data URI
 //! （照片体积大，不进提示词）。
 
-use super::client::chat_once;
-use super::prompts::resume::build_resume_prompt;
+use super::client::{chat_once, chat_once_with_images};
+use super::prompts::resume::{build_reference_resume_prompt, build_resume_prompt};
 use super::{AIConfig, ChatMessage};
 use crate::db::Entry;
 use serde::{Deserialize, Serialize};
@@ -19,7 +19,7 @@ pub struct GeneratedResume {
     pub html: String,
 }
 
-/// 执行一次简历生成：模板作为设计范例注入，模型输出完整 HTML。
+/// 执行一次简历生成：内置 XML 走文本通道，用户参考文件走视觉通道。
 /// instructions 为用户的附加需求 / 修改意见（如「突出竞赛」「改成两栏」）。
 pub async fn generate(
     config: &AIConfig,
@@ -28,11 +28,27 @@ pub async fn generate(
     template_xml: &str,
     has_photo: bool,
     instructions: Option<&str>,
+    reference_images: &[String],
+    reference_text: Option<&str>,
+    reference_layout: Option<&str>,
+    base_html: Option<&str>,
 ) -> Result<GeneratedResume, String> {
     if entries.is_empty() {
         return Err("请先在生成器右侧勾选要放进简历的成果条目".to_string());
     }
-    let mut system = build_resume_prompt(entries, profile, template_xml, has_photo);
+    let reference_mode = !reference_images.is_empty();
+    let mut system = if reference_mode {
+        build_reference_resume_prompt(
+            entries,
+            profile,
+            has_photo,
+            reference_text,
+            reference_layout,
+            base_html,
+        )
+    } else {
+        build_resume_prompt(entries, profile, template_xml, has_photo)
+    };
     if let Some(text) = instructions {
         let trimmed = text.trim();
         if !trimmed.is_empty() {
@@ -41,13 +57,29 @@ pub async fn generate(
             ));
         }
     }
-    let history = vec![ChatMessage {
-        role: "user".to_string(),
-        content: Some("请根据以上信息生成简历 HTML。".to_string()),
-        tool_calls: None,
-        tool_call_id: None,
-    }];
-    let reply = chat_once(config, &system, &history, &[]).await?;
+    let user_prompt =
+        "请根据以上信息生成简历 HTML。参考文件只用于设计，不能复制其中的示例人物和经历。";
+    let reply = if reference_mode {
+        let mut reference_config = config.clone();
+        // 温度遵循服务商与用户需求；Kimi 等模型会限制可选值，不能强制为 0。
+        // 一致性由固定版式缓存和内容指纹保证，而不是依赖特定模型的温度参数。
+        reference_config.enable_web_search = false;
+        chat_once_with_images(&reference_config, &system, user_prompt, reference_images)
+            .await
+            .map_err(|e| {
+                format!(
+                    "{e}\n上传参考模板需要当前模型支持图片理解（视觉输入），请检查模型能力后重试。"
+                )
+            })?
+    } else {
+        let history = vec![ChatMessage {
+            role: "user".to_string(),
+            content: Some("请根据以上信息生成简历 HTML。".to_string()),
+            tool_calls: None,
+            tool_call_id: None,
+        }];
+        chat_once(config, &system, &history, &[]).await?
+    };
     let text = reply.content.unwrap_or_default();
     let html = extract_html(&text);
     if html.is_empty() {

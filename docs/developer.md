@@ -34,6 +34,7 @@ src/
 │   └── mockAuth.ts       # 浏览器预览账号
 ├── resume/
 │   ├── templates.ts      # 内置 / 自定义 XML 模板
+│   ├── reference.ts      # DOCX / PDF / 图片 → AI 参考页面图与 IndexedDB
 │   ├── renderer.ts       # 经典确定性 HTML 渲染
 │   └── pdf.ts            # 同一 HTML 文档 → A4 PDF
 └── utils/download.ts     # Blob / 文本 / 字节统一下载
@@ -99,7 +100,7 @@ Excel / CSV 保留二维网格，AI 提炼汇总指标与优势科目。测试�
 
 ## 5. 简历与下载
 
-AI 通道：模板 XML + 个人信息 + 选中成果 + 用户意见 → 完整 HTML。经典通道：程序解析 XML，无 AI 也可输出。两种导出共用 `buildExportDocument()`，照片先转 data URI。
+AI 内置通道：模板 XML + 个人信息 + 选中成果 + 用户意见 → 完整 HTML。AI 参考通道：用户上传文件经 `reference.ts` 转为最多 3 张页面图与可选文字，经 OpenAI 兼容视觉消息生成 HTML，参考文件中的示例数据禁止写入结果。经典通道：程序解析 XML，无 AI 也可输出。两种导出共用 `buildExportDocument()`，照片先转 data URI。
 
 `resume/pdf.ts` 在隐藏 iframe 中等待图片和字体，再用 html2canvas 渲染、jsPDF 按 A4 切页。输出为栅格化 PDF，主要保证视觉一致性，不承诺矢量文本或可编辑排版。
 
