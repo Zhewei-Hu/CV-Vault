@@ -10,7 +10,7 @@
 
 use axum::{
     extract::{DefaultBodyLimit, Path, Query, State},
-    http::{header, StatusCode, Uri},
+    http::{header, HeaderMap, StatusCode, Uri},
     response::{IntoResponse, Response},
     routing::{delete, get, post},
     Json, Router,
@@ -41,6 +41,34 @@ struct AppState {
 /// 健康检查：前端用它判断是否处于「服务端模式」
 async fn health() -> &'static str {
     "ok"
+}
+
+/// 除注册 / 登录 / 健康检查外，个人与 AI 接口都必须携带 Bearer token。
+/// user_id 只从服务端会话表解析，绝不接受前端直接指定账号。
+fn authenticated_user(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Result<AuthUser, (StatusCode, String)> {
+    let token = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| {
+            (
+                StatusCode::UNAUTHORIZED,
+                "请先登录后再访问个人档案".to_string(),
+            )
+        })?;
+    cv_vault::auth::current_user(&state.db, token)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?
+        .ok_or_else(|| {
+            (
+                StatusCode::UNAUTHORIZED,
+                "登录已失效，请重新登录".to_string(),
+            )
+        })
 }
 
 /// 注册并自动登录（与桌面 register_user 命令共用实现）。
@@ -87,71 +115,114 @@ async fn current_user(
 /// 读取 AI 接口配置文件（与桌面命令同一实现），不存在返回 null
 async fn get_ai_config(
     State(state): State<Arc<AppState>>,
-) -> Result<Json<Option<AIConfigFile>>, String> {
-    let cfg = cv_vault::config::load_default(&state.db.dir())?;
+    headers: HeaderMap,
+) -> Result<Json<Option<AIConfigFile>>, (StatusCode, String)> {
+    let user = authenticated_user(&state, &headers)?;
+    let cfg = cv_vault::config::load_default(state.db.dir(), &user.id)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
     Ok(Json(cfg))
 }
 
 /// 保存设置页提交的 AI 配置，由后端统一校验并落盘。
 async fn save_ai_config(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
     body: String,
 ) -> Result<Json<AIConfigFile>, (StatusCode, String)> {
-    cv_vault::config::save(&state.db.dir(), &body)
+    let user = authenticated_user(&state, &headers)?;
+    cv_vault::config::save(state.db.dir(), &user.id, &body)
         .map(Json)
         .map_err(|e| (StatusCode::BAD_REQUEST, e))
 }
 
-/// 查询全部成果条目
-async fn list_entries(State(state): State<Arc<AppState>>) -> Result<Json<Vec<Entry>>, String> {
-    state.db.list().map(Json)
+/// 查询当前账号的全部成果条目。
+async fn list_entries(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<Entry>>, (StatusCode, String)> {
+    let user = authenticated_user(&state, &headers)?;
+    state
+        .db
+        .list(&user.id)
+        .map(Json)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))
 }
 
 /// 新增 / 更新共用（upsert 语义，与 Tauri 命令一致）
 async fn upsert_entry(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
     Json(entry): Json<Entry>,
-) -> Result<StatusCode, String> {
-    state.db.upsert(&entry)?;
+) -> Result<StatusCode, (StatusCode, String)> {
+    let user = authenticated_user(&state, &headers)?;
+    state
+        .db
+        .upsert(&user.id, &entry)
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
     Ok(StatusCode::OK)
 }
 
 /// 按 id 删除
 async fn delete_entry(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
     Path(id): Path<String>,
-) -> Result<StatusCode, String> {
-    state.db.delete(&id)?;
+) -> Result<StatusCode, (StatusCode, String)> {
+    let user = authenticated_user(&state, &headers)?;
+    state
+        .db
+        .delete(&user.id, &id)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
     Ok(StatusCode::OK)
 }
 
-/// 导出完整备份（成果、个人信息与实际附件）。
-async fn export_backup(State(state): State<Arc<AppState>>) -> Result<String, String> {
-    cv_vault::backup::export(&state.db, &now_iso())
+/// 导出当前账号完整备份（成果、个人信息与实际附件）。
+async fn export_backup(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<String, (StatusCode, String)> {
+    let user = authenticated_user(&state, &headers)?;
+    cv_vault::backup::export(&state.db, &user.id, &now_iso())
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))
 }
 
 /// 读取个人信息档案（键值映射）
 async fn get_profile(
     State(state): State<Arc<AppState>>,
-) -> Result<Json<std::collections::HashMap<String, String>>, String> {
-    state.db.get_profile().map(Json)
+    headers: HeaderMap,
+) -> Result<Json<std::collections::HashMap<String, String>>, (StatusCode, String)> {
+    let user = authenticated_user(&state, &headers)?;
+    state
+        .db
+        .get_profile(&user.id)
+        .map(Json)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))
 }
 
 /// 写入个人信息档案（整体覆盖）
 async fn set_profile(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
     Json(profile): Json<std::collections::HashMap<String, String>>,
-) -> Result<Json<()>, String> {
-    state.db.set_profile(&profile)?;
+) -> Result<Json<()>, (StatusCode, String)> {
+    let user = authenticated_user(&state, &headers)?;
+    state
+        .db
+        .set_profile(&user.id, &profile)
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
     Ok(Json(()))
 }
 
 /// 从备份 JSON 导入，返回成果 / 材料 / 缺失材料的明确计数。
 async fn import_backup(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
     body: String,
-) -> Result<Json<ImportSummary>, String> {
-    Ok(Json(cv_vault::backup::import(&state.db, &body)?))
+) -> Result<Json<ImportSummary>, (StatusCode, String)> {
+    let user = authenticated_user(&state, &headers)?;
+    cv_vault::backup::import(&state.db, &user.id, &body)
+        .map(Json)
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))
 }
 
 /// 证明材料上传负载：文件名 + 字节数组（JSON number 数组）
@@ -165,11 +236,14 @@ struct AttachmentPayload {
 /// 保存证明材料：交给数据层落盘（与桌面命令同一实现），返回绝对路径
 async fn save_attachment(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
     Json(payload): Json<AttachmentPayload>,
-) -> Result<Json<String>, String> {
+) -> Result<Json<String>, (StatusCode, String)> {
+    let user = authenticated_user(&state, &headers)?;
     let path = state
         .db
-        .save_attachment(&payload.file_name, &payload.data)?;
+        .save_attachment(&user.id, &payload.file_name, &payload.data)
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
     Ok(Json(path))
 }
 
@@ -185,11 +259,19 @@ struct AITurnRequest {
 /// AI 对话一轮：完整智能体回路（与桌面端同一实现）
 async fn ai_turn(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
     Json(req): Json<AITurnRequest>,
-) -> Result<Json<AgentTurnResult>, String> {
-    let result =
-        cv_vault::agent::conversation::run_turn(&req.config, req.history, &req.entries, &state.db)
-            .await?;
+) -> Result<Json<AgentTurnResult>, (StatusCode, String)> {
+    let user = authenticated_user(&state, &headers)?;
+    let result = cv_vault::agent::conversation::run_turn(
+        &req.config,
+        req.history,
+        &req.entries,
+        &user.id,
+        &state.db,
+    )
+    .await
+    .map_err(|e| (StatusCode::BAD_GATEWAY, e))?;
     Ok(Json(result))
 }
 
@@ -203,9 +285,14 @@ struct AIPolishRequest {
 
 /// AI 简历润色：返回 id → 润色后描述 的列表（与桌面端同一实现）
 async fn ai_polish(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
     Json(req): Json<AIPolishRequest>,
-) -> Result<Json<Vec<cv_vault::agent::polish::PolishedItem>>, String> {
-    let items = cv_vault::agent::polish::polish(&req.config, &req.entries).await?;
+) -> Result<Json<Vec<cv_vault::agent::polish::PolishedItem>>, (StatusCode, String)> {
+    authenticated_user(&state, &headers)?;
+    let items = cv_vault::agent::polish::polish(&req.config, &req.entries)
+        .await
+        .map_err(|e| (StatusCode::BAD_GATEWAY, e))?;
     Ok(Json(items))
 }
 
@@ -218,6 +305,8 @@ struct AIResumeRequest {
     profile: std::collections::HashMap<String, String>,
     template_xml: String,
     has_photo: bool,
+    #[serde(default)]
+    language: cv_vault::agent::resume::ResumeLanguage,
     #[serde(default)]
     instructions: Option<String>,
     #[serde(default)]
@@ -232,25 +321,30 @@ struct AIResumeRequest {
 
 /// AI 简历生成：模型学习模板设计语言后直接输出完整 HTML（与桌面端同一实现）
 async fn ai_generate_resume(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
     Json(req): Json<AIResumeRequest>,
-) -> Result<Json<cv_vault::agent::resume::GeneratedResume>, String> {
+) -> Result<Json<cv_vault::agent::resume::GeneratedResume>, (StatusCode, String)> {
+    authenticated_user(&state, &headers)?;
     let result = cv_vault::agent::resume::generate(
         &req.config,
         &req.entries,
         &req.profile,
         &req.template_xml,
         req.has_photo,
+        req.language,
         req.instructions.as_deref(),
         &req.reference_images,
         req.reference_text.as_deref(),
         req.reference_layout.as_deref(),
         req.base_html.as_deref(),
     )
-    .await?;
+    .await
+    .map_err(|e| (StatusCode::BAD_GATEWAY, e))?;
     Ok(Json(result))
 }
 
-/// 材料申请只提交配置与通知；档案和附件统一读取服务端数据库。
+/// 材料申请只提交配置与通知；档案和附件统一读取当前账号的数据。
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct AIMaterialsRequest {
@@ -260,26 +354,43 @@ struct AIMaterialsRequest {
 
 async fn ai_generate_materials(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
     Json(req): Json<AIMaterialsRequest>,
-) -> Result<Json<cv_vault::agent::materials::MaterialsResult>, String> {
+) -> Result<Json<cv_vault::agent::materials::MaterialsResult>, (StatusCode, String)> {
+    let user = authenticated_user(&state, &headers)?;
     let result =
-        cv_vault::agent::materials::generate(&state.db, &req.config, &req.notice_text).await?;
+        cv_vault::agent::materials::generate(&state.db, &user.id, &req.config, &req.notice_text)
+            .await
+            .map_err(|e| (StatusCode::BAD_GATEWAY, e))?;
     Ok(Json(result))
 }
 
 // ---------- AI 技能（Skill）管理 ----------
 
-/// 列出全部技能（含禁用的）
-async fn list_skills(State(state): State<Arc<AppState>>) -> Result<Json<Vec<Skill>>, String> {
-    state.db.list_skills().map(Json)
+/// 列出当前账号全部技能（含禁用的）。
+async fn list_skills(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<Skill>>, (StatusCode, String)> {
+    let user = authenticated_user(&state, &headers)?;
+    state
+        .db
+        .list_skills(&user.id)
+        .map(Json)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))
 }
 
 /// 导入 Skill 文件（请求体为 JSON 字符串），返回技能名
 async fn import_skill(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
     body: String,
-) -> Result<Json<String>, String> {
-    let name = state.db.import_skill(&body)?;
+) -> Result<Json<String>, (StatusCode, String)> {
+    let user = authenticated_user(&state, &headers)?;
+    let name = state
+        .db
+        .import_skill(&user.id, &body)
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
     Ok(Json(name))
 }
 
@@ -292,19 +403,29 @@ struct SkillToggle {
 /// 启停某个技能
 async fn toggle_skill(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
     Path(name): Path<String>,
     Json(toggle): Json<SkillToggle>,
-) -> Result<StatusCode, String> {
-    state.db.set_skill_enabled(&name, toggle.enabled)?;
+) -> Result<StatusCode, (StatusCode, String)> {
+    let user = authenticated_user(&state, &headers)?;
+    state
+        .db
+        .set_skill_enabled(&user.id, &name, toggle.enabled)
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
     Ok(StatusCode::OK)
 }
 
 /// 删除某个技能
 async fn delete_skill(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
     Path(name): Path<String>,
-) -> Result<StatusCode, String> {
-    state.db.delete_skill(&name)?;
+) -> Result<StatusCode, (StatusCode, String)> {
+    let user = authenticated_user(&state, &headers)?;
+    state
+        .db
+        .delete_skill(&user.id, &name)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
     Ok(StatusCode::OK)
 }
 
@@ -317,9 +438,14 @@ struct AttachmentRead {
 /// 读取附件字节（简历照片 / 证明材料预览），JSON number 数组返回
 async fn read_attachment(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
     Json(req): Json<AttachmentRead>,
-) -> Result<Json<Vec<u8>>, String> {
-    let data = state.db.read_attachment(&req.path)?;
+) -> Result<Json<Vec<u8>>, (StatusCode, String)> {
+    let user = authenticated_user(&state, &headers)?;
+    let data = state
+        .db
+        .read_attachment(&user.id, &req.path)
+        .map_err(|e| (StatusCode::NOT_FOUND, e))?;
     Ok(Json(data))
 }
 
@@ -363,11 +489,13 @@ fn attachment_mime(path: &str, bytes: &[u8]) -> &'static str {
 /// 以正确 Content-Type 返回附件内容；路径仍由 Db 限制在 attachments 内。
 async fn attachment_content(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
     Query(req): Query<AttachmentQuery>,
 ) -> Result<Response, (StatusCode, String)> {
+    let user = authenticated_user(&state, &headers)?;
     let data = state
         .db
-        .read_attachment(&req.path)
+        .read_attachment(&user.id, &req.path)
         .map_err(|e| (StatusCode::NOT_FOUND, e))?;
     let mime = attachment_mime(&req.path, &data);
     Ok((
@@ -390,8 +518,11 @@ struct DocumentPayload {
 
 /// 解析 Excel 成绩表为二维字符串网格（与桌面命令同一实现）。
 async fn parse_excel(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
     Json(payload): Json<DocumentPayload>,
 ) -> Result<Json<Vec<Vec<String>>>, (StatusCode, String)> {
+    authenticated_user(&state, &headers)?;
     let grid = cv_vault::importer::parse_excel(&payload.data)
         .map_err(|error| (StatusCode::BAD_REQUEST, error))?;
     Ok(Json(grid))
@@ -399,8 +530,11 @@ async fn parse_excel(
 
 /// 提取普通文档正文，供 AI 阅读；不自动保存为证明材料。
 async fn parse_document(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
     Json(payload): Json<DocumentPayload>,
 ) -> Result<Json<String>, (StatusCode, String)> {
+    authenticated_user(&state, &headers)?;
     let text = cv_vault::importer::parse_document(&payload.file_name, &payload.data)
         .map_err(|error| (StatusCode::BAD_REQUEST, error))?;
     Ok(Json(text))

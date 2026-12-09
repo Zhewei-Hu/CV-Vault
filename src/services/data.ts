@@ -5,11 +5,12 @@
 // - 服务端模式（网页 / 手机）：fetch 调 cv-vault-server 的 REST 接口，
 //   数据存服务端的 SQLite，AI 智能体也在服务端运行；
 // - 纯浏览器降级：localStorage mock，仅用于界面预览（无 AI 能力）。
-import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { invoke } from "@tauri-apps/api/core";
 import type { AuthSession, AuthUser, Entry, Profile, Skill } from "../types";
 import { EMPTY_PROFILE, newEntryId, profileFromMap, profileToMap } from "../types";
 import type { AIConfigFile } from "./ai/config";
 import { mockCurrentUser, mockLogin, mockLogout, mockRegister } from "./mockAuth";
+import { accountStorageKey, activateAccount, clearActiveAccount } from "./accountScope";
 
 /** 是否运行在 Tauri 桌面环境（Webview 会注入 __TAURI_INTERNALS__） */
 const inTauri =
@@ -37,13 +38,28 @@ export async function backendMode(): Promise<BackendMode> {
   return cachedMode;
 }
 
+/** 所有服务端请求自动携带当前会话；账号身份不接受请求体中的 userId。 */
+export async function authorizedFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers);
+  const token = loadAuthToken();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  return fetch(input, { ...init, headers });
+}
+
 /** 服务端模式下的统一请求封装：非 2xx 抛出后端错误文本 */
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`/api${path}`, init);
+  const res = await authorizedFetch(`/api${path}`, init);
   if (!res.ok) {
     throw new Error(`服务端错误（${res.status}）：${await res.text()}`);
   }
-  return (await res.json()) as T;
+  // 新增、删除等接口可能返回 200 空响应；不能强制 res.json() 把成功误判为失败。
+  const text = await res.text();
+  return (text ? JSON.parse(text) : null) as T;
+}
+
+/** Tauri 个人数据命令统一附带 token，由 Rust 解析真实账号。 */
+export function invokeWithAuth<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {
+  return invoke<T>(command, { ...args, token: loadAuthToken() });
 }
 
 /** POST JSON 的便捷封装 */
@@ -65,10 +81,12 @@ export function loadAuthToken(): string {
 
 export function storeAuthSession(session: AuthSession): void {
   localStorage.setItem(AUTH_TOKEN_KEY, session.token);
+  activateAccount(session.user.id);
 }
 
 export function clearAuthToken(): void {
   localStorage.removeItem(AUTH_TOKEN_KEY);
+  clearActiveAccount();
 }
 
 /** 注册并自动登录；桌面与服务端由 Rust 处理，纯浏览器走本地预览实现。 */
@@ -103,11 +121,13 @@ export async function logoutAccount(token: string): Promise<void> {
 
 /** 启动时恢复登录；无效 token 返回 null，绝不直接信任 localStorage。 */
 export async function currentAccount(token: string): Promise<AuthUser | null> {
-  if (inTauri) return invoke<AuthUser | null>("current_user", { token });
-  if ((await backendMode()) === "server") {
-    return postJson<AuthUser | null>("/auth/me", { token });
-  }
-  return mockCurrentUser(token);
+  let user: AuthUser | null;
+  if (inTauri) user = await invoke<AuthUser | null>("current_user", { token });
+  else if ((await backendMode()) === "server") {
+    user = await postJson<AuthUser | null>("/auth/me", { token });
+  } else user = mockCurrentUser(token);
+  if (user) activateAccount(user.id);
+  return user;
 }
 
 /** 浏览器降级存储的 localStorage key */
@@ -170,7 +190,8 @@ const seedEntries: Entry[] = [
 // ---------- 浏览器降级实现（localStorage） ----------
 
 function loadMock(): Entry[] {
-  const raw = localStorage.getItem(STORAGE_KEY);
+  const key = accountStorageKey(STORAGE_KEY);
+  const raw = localStorage.getItem(key);
   if (raw) {
     try {
       return JSON.parse(raw) as Entry[];
@@ -178,13 +199,14 @@ function loadMock(): Entry[] {
       return [];
     }
   }
-  // 仅纯浏览器预览使用示例；真实 SQLite 首次启动始终为空
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(seedEntries));
-  return seedEntries;
+  // 每个预览账号都有独立副本；真实 SQLite 新账号始终为空。
+  const seeded = JSON.parse(JSON.stringify(seedEntries)) as Entry[];
+  localStorage.setItem(key, JSON.stringify(seeded));
+  return seeded;
 }
 
 function saveMock(entries: Entry[]): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+  localStorage.setItem(accountStorageKey(STORAGE_KEY), JSON.stringify(entries));
 }
 
 /** 浏览器预览同样完整替换成果与个人信息；不模拟真实附件恢复。 */
@@ -197,9 +219,9 @@ function importMock(json: string): ImportSummary {
   const incoming = backup.entries ?? [];
   saveMock(incoming);
   if (backup.profile) {
-    localStorage.setItem(PROFILE_KEY, JSON.stringify(backup.profile));
+    localStorage.setItem(accountStorageKey(PROFILE_KEY), JSON.stringify(backup.profile));
   } else {
-    localStorage.removeItem(PROFILE_KEY);
+    localStorage.removeItem(accountStorageKey(PROFILE_KEY));
   }
   return {
     entries: incoming.length,
@@ -213,13 +235,13 @@ function importMock(json: string): ImportSummary {
 
 /** 查询全部成果（时间线数据源） */
 export async function listEntries(): Promise<Entry[]> {
-  if (inTauri) return invoke<Entry[]>("list_entries");
+  if (inTauri) return invokeWithAuth<Entry[]>("list_entries");
   if ((await backendMode()) === "server") return request<Entry[]>("/entries");
   return loadMock();
 }
 
 export async function createEntry(entry: Entry): Promise<void> {
-  if (inTauri) return invoke("create_entry", { entry });
+  if (inTauri) return invokeWithAuth("create_entry", { entry });
   if ((await backendMode()) === "server") {
     await postJson("/entries", entry);
     return;
@@ -230,7 +252,7 @@ export async function createEntry(entry: Entry): Promise<void> {
 }
 
 export async function updateEntry(entry: Entry): Promise<void> {
-  if (inTauri) return invoke("update_entry", { entry });
+  if (inTauri) return invokeWithAuth("update_entry", { entry });
   if ((await backendMode()) === "server") {
     await request(`/entries/${entry.id}`, {
       method: "PUT",
@@ -246,7 +268,7 @@ export async function updateEntry(entry: Entry): Promise<void> {
 }
 
 export async function deleteEntry(id: string): Promise<void> {
-  if (inTauri) return invoke("delete_entry", { id });
+  if (inTauri) return invokeWithAuth("delete_entry", { id });
   if ((await backendMode()) === "server") {
     await request(`/entries/${id}`, { method: "DELETE" });
     return;
@@ -257,12 +279,12 @@ export async function deleteEntry(id: string): Promise<void> {
 /** 导出全量备份（JSON 字符串），前端负责落盘或下载 */
 export async function exportBackup(): Promise<string> {
   if (inTauri) {
-    return invoke<string>("export_backup", {
+    return invokeWithAuth<string>("export_backup", {
       exportedAt: new Date().toISOString()
     });
   }
   if ((await backendMode()) === "server") {
-    const res = await fetch("/api/backup");
+    const res = await authorizedFetch("/api/backup");
     if (!res.ok) throw new Error(`服务端错误（${res.status}）`);
     return res.text();
   }
@@ -271,7 +293,8 @@ export async function exportBackup(): Promise<string> {
       app: "cv-vault",
       version: 1,
       exportedAt: new Date().toISOString(),
-      entries: loadMock()
+      entries: loadMock(),
+      profile: await loadProfile()
     },
     null,
     2
@@ -287,9 +310,9 @@ export interface ImportSummary {
 
 /** 完整覆盖为备份中的成果、个人信息和附件；兼容 v1 备份。 */
 export async function importBackup(json: string): Promise<ImportSummary> {
-  if (inTauri) return invoke<ImportSummary>("import_backup", { json });
+  if (inTauri) return invokeWithAuth<ImportSummary>("import_backup", { json });
   if ((await backendMode()) === "server") {
-    const res = await fetch("/api/backup", { method: "POST", body: json });
+    const res = await authorizedFetch("/api/backup", { method: "POST", body: json });
     if (!res.ok) throw new Error(`服务端错误（${res.status}）：${await res.text()}`);
     return (await res.json()) as ImportSummary;
   }
@@ -306,7 +329,7 @@ export async function uploadAttachment(file: File): Promise<string> {
   }
   const bytes = Array.from(new Uint8Array(await file.arrayBuffer()));
   if (inTauri) {
-    return invoke<string>("save_attachment", { fileName: file.name, data: bytes });
+    return invokeWithAuth<string>("save_attachment", { fileName: file.name, data: bytes });
   }
   if ((await backendMode()) === "server") {
     return postJson<string>("/attachments", { fileName: file.name, data: bytes });
@@ -320,12 +343,12 @@ const PROFILE_KEY = "cvvault-profile";
 
 export async function loadProfile(): Promise<Profile> {
   if (inTauri) {
-    return profileFromMap(await invoke<Record<string, string>>("get_profile"));
+    return profileFromMap(await invokeWithAuth<Record<string, string>>("get_profile"));
   }
   if ((await backendMode()) === "server") {
     return profileFromMap(await request<Record<string, string>>("/profile"));
   }
-  const raw = localStorage.getItem(PROFILE_KEY);
+  const raw = localStorage.getItem(accountStorageKey(PROFILE_KEY));
   if (!raw) return { ...EMPTY_PROFILE };
   try {
     return { ...EMPTY_PROFILE, ...(JSON.parse(raw) as Profile) };
@@ -335,7 +358,7 @@ export async function loadProfile(): Promise<Profile> {
 }
 
 export async function saveProfile(profile: Profile): Promise<void> {
-  if (inTauri) return invoke("set_profile", { profile: profileToMap(profile) });
+  if (inTauri) return invokeWithAuth("set_profile", { profile: profileToMap(profile) });
   if ((await backendMode()) === "server") {
     await request("/profile", {
       method: "PUT",
@@ -344,7 +367,7 @@ export async function saveProfile(profile: Profile): Promise<void> {
     });
     return;
   }
-  localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+  localStorage.setItem(accountStorageKey(PROFILE_KEY), JSON.stringify(profile));
 }
 
 // ---------- AI 接口配置文件（ai.config.json） ----------
@@ -352,7 +375,7 @@ export async function saveProfile(profile: Profile): Promise<void> {
 /** 读取后端 AI 配置文件；无配置文件或纯浏览器模式返回 null */
 export async function getAIConfigFile(): Promise<AIConfigFile | null> {
   if (inTauri) {
-    return invoke<AIConfigFile | null>("get_ai_config");
+    return invokeWithAuth<AIConfigFile | null>("get_ai_config");
   }
   if ((await backendMode()) === "server") {
     return request<AIConfigFile | null>("/ai_config");
@@ -360,11 +383,11 @@ export async function getAIConfigFile(): Promise<AIConfigFile | null> {
   return null;
 }
 
-/** 保存设置页的 AI 配置；真实后端写入 ai.config.json，浏览器预览只解析。 */
+/** 保存当前账号的 AI 配置；真实后端写入账号独立配置文件。 */
 export async function saveAIConfigFile(json: string): Promise<AIConfigFile> {
-  if (inTauri) return invoke<AIConfigFile>("save_ai_config", { json });
+  if (inTauri) return invokeWithAuth<AIConfigFile>("save_ai_config", { json });
   if ((await backendMode()) === "server") {
-    const res = await fetch("/api/ai_config", {
+    const res = await authorizedFetch("/api/ai_config", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: json
@@ -381,7 +404,7 @@ const SKILLS_KEY = "cvvault-skills";
 
 /** 浏览器降级模式读取技能列表 */
 function loadMockSkills(): Skill[] {
-  const raw = localStorage.getItem(SKILLS_KEY);
+  const raw = localStorage.getItem(accountStorageKey(SKILLS_KEY));
   if (!raw) return [];
   try {
     return JSON.parse(raw) as Skill[];
@@ -392,21 +415,21 @@ function loadMockSkills(): Skill[] {
 
 /** 浏览器降级模式保存技能列表 */
 function saveMockSkills(skills: Skill[]): void {
-  localStorage.setItem(SKILLS_KEY, JSON.stringify(skills));
+  localStorage.setItem(accountStorageKey(SKILLS_KEY), JSON.stringify(skills));
 }
 
 /** 列出全部技能（含禁用的，管理界面用） */
 export async function listSkills(): Promise<Skill[]> {
-  if (inTauri) return invoke<Skill[]>("list_skills");
+  if (inTauri) return invokeWithAuth<Skill[]>("list_skills");
   if ((await backendMode()) === "server") return request<Skill[]>("/skills");
   return loadMockSkills();
 }
 
 /** 导入 Skill 文件（JSON 字符串），返回技能名 */
 export async function importSkill(json: string): Promise<string> {
-  if (inTauri) return invoke<string>("import_skill", { json });
+  if (inTauri) return invokeWithAuth<string>("import_skill", { json });
   if ((await backendMode()) === "server") {
-    const res = await fetch("/api/skills", { method: "POST", body: json });
+    const res = await authorizedFetch("/api/skills", { method: "POST", body: json });
     if (!res.ok) throw new Error(`服务端错误（${res.status}）：${await res.text()}`);
     return (await res.json()) as string;
   }
@@ -434,7 +457,7 @@ export async function importSkill(json: string): Promise<string> {
 
 /** 启停某个技能 */
 export async function toggleSkill(name: string, enabled: boolean): Promise<void> {
-  if (inTauri) return invoke("toggle_skill", { name, enabled });
+  if (inTauri) return invokeWithAuth("toggle_skill", { name, enabled });
   if ((await backendMode()) === "server") {
     await request(`/skills/${encodeURIComponent(name)}`, {
       method: "PUT",
@@ -451,7 +474,7 @@ export async function toggleSkill(name: string, enabled: boolean): Promise<void>
 
 /** 删除某个技能 */
 export async function deleteSkill(name: string): Promise<void> {
-  if (inTauri) return invoke("delete_skill", { name });
+  if (inTauri) return invokeWithAuth("delete_skill", { name });
   if ((await backendMode()) === "server") {
     await request(`/skills/${encodeURIComponent(name)}`, { method: "DELETE" });
     return;
@@ -470,7 +493,7 @@ async function fileBytes(file: File): Promise<number[]> {
 export async function parseExcel(file: File): Promise<string[][]> {
   if (file.size > 16 * 1024 * 1024) throw new Error("表格超过 16MB，请拆分后再试");
   const data = await fileBytes(file);
-  if (inTauri) return invoke<string[][]>("parse_excel", { data });
+  if (inTauri) return invokeWithAuth<string[][]>("parse_excel", { data });
   if ((await backendMode()) === "server") {
     return postJson<string[][]>("/parse_excel", { fileName: file.name, data });
   }
@@ -481,7 +504,7 @@ export async function parseExcel(file: File): Promise<string[][]> {
 export async function parseDocument(file: File): Promise<string> {
   if (file.size > 16 * 1024 * 1024) throw new Error("文件超过 16MB，请压缩或拆分后再试");
   const data = await fileBytes(file);
-  if (inTauri) return invoke<string>("parse_document", { fileName: file.name, data });
+  if (inTauri) return invokeWithAuth<string>("parse_document", { fileName: file.name, data });
   if ((await backendMode()) === "server") {
     return postJson<string>("/parse_document", { fileName: file.name, data });
   }
@@ -514,13 +537,17 @@ function imageMimeOf(path: string): string {
   return mimeByExtension[extension ?? ""] ?? "image/jpeg";
 }
 
-/** 页面内照片预览地址：桌面走受限 asset 协议，浏览器走附件内容接口。
- * 与 readAttachmentDataUri 分离：预览不转 base64，下载简历时才嵌入 data URI。 */
+/** 页面内照片预览也经过账号鉴权；不把 token 放进可泄露的 URL 查询参数。 */
 export async function readAttachmentPreviewUrl(path: string): Promise<string> {
   if (!path || path.startsWith("data:")) return path;
-  if (inTauri) return convertFileSrc(path);
-  if ((await backendMode()) === "server") {
-    return `/api/attachments/content?path=${encodeURIComponent(path)}`;
+  const mode = await backendMode();
+  if (mode === "tauri") return readAttachmentDataUri(path);
+  if (mode === "server") {
+    const res = await authorizedFetch(
+      `/api/attachments/content?path=${encodeURIComponent(path)}`
+    );
+    if (!res.ok) throw new Error(`附件读取失败（${res.status}）：${await res.text()}`);
+    return URL.createObjectURL(await res.blob());
   }
   return path;
 }
@@ -530,7 +557,7 @@ export async function readAttachmentPreviewUrl(path: string): Promise<string> {
 export async function readAttachmentDataUri(path: string): Promise<string> {
   const mime = imageMimeOf(path);
   if (inTauri) {
-    const bytes = await invoke<number[]>("read_attachment", { path });
+    const bytes = await invokeWithAuth<number[]>("read_attachment", { path });
     return `data:${mime};base64,${bytesToBase64(bytes)}`;
   }
   if ((await backendMode()) === "server") {

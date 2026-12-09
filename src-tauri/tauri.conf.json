@@ -23,8 +23,8 @@
     "security": {
       "csp": null,
       "assetProtocol": {
-        "enable": true,
-        "scope": ["$APPDATA/attachments/**"]
+        "enable": false,
+        "scope": []
       }
     }
   },

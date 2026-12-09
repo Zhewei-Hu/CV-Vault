@@ -49,9 +49,9 @@ pub struct ImportSummary {
 }
 
 /// 导出完整备份。缺失文件保留为待补占位，不阻塞其他数据导出。
-pub fn export(db: &Db, exported_at: &str) -> Result<String, String> {
-    let entries = db.list()?;
-    let profile = db.get_profile()?;
+pub fn export(db: &Db, user_id: &str, exported_at: &str) -> Result<String, String> {
+    let entries = db.list(user_id)?;
+    let profile = db.get_profile(user_id)?;
     let paths: BTreeSet<String> = entries
         .iter()
         .filter_map(|entry| entry.attachment_path.clone())
@@ -67,7 +67,7 @@ pub fn export(db: &Db, exported_at: &str) -> Result<String, String> {
                 .to_string();
             BackupAttachment {
                 data_base64: db
-                    .read_attachment(&path)
+                    .read_attachment(user_id, &path)
                     .ok()
                     .map(|bytes| BASE64.encode(bytes)),
                 source_path: path,
@@ -88,7 +88,7 @@ pub fn export(db: &Db, exported_at: &str) -> Result<String, String> {
 
 /// 完整覆盖导入：备份是成果、个人信息和附件的唯一来源。
 /// 先解析并解码全部内容，确认备份有效后才清除现有档案。
-pub fn import(db: &Db, json: &str) -> Result<ImportSummary, String> {
+pub fn import(db: &Db, user_id: &str, json: &str) -> Result<ImportSummary, String> {
     let backup: Backup =
         serde_json::from_str(json).map_err(|e| format!("备份文件格式错误: {e}"))?;
     if backup.app != "cv-vault" {
@@ -113,13 +113,13 @@ pub fn import(db: &Db, json: &str) -> Result<ImportSummary, String> {
     }
 
     // 附件也完整替换，避免旧文件在新机器上被误认为备份内容。
-    db.clear_attachments()?;
+    db.clear_attachments(user_id)?;
     let mut restored: HashMap<String, Option<String>> = HashMap::new();
     let mut attachment_count = 0;
     for (source_path, file_name, bytes) in decoded {
         match bytes {
             Some(bytes) => {
-                let path = db.save_attachment(&file_name, &bytes)?;
+                let path = db.save_attachment(user_id, &file_name, &bytes)?;
                 restored.insert(source_path, Some(path));
                 attachment_count += 1;
             }
@@ -159,7 +159,7 @@ pub fn import(db: &Db, json: &str) -> Result<ImportSummary, String> {
             }
         }
     }
-    db.replace_archive(&entries, &profile)?;
+    db.replace_archive(user_id, &entries, &profile)?;
 
     Ok(ImportSummary {
         entries: entry_count,
@@ -173,6 +173,8 @@ pub fn import(db: &Db, json: &str) -> Result<ImportSummary, String> {
 mod tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    const USER: &str = "test-user";
 
     struct TestDir(std::path::PathBuf);
     impl Drop for TestDir {
@@ -217,56 +219,69 @@ mod tests {
         let source_db = Db::open(&source.0).unwrap();
         let target_db = Db::open(&target.0).unwrap();
 
-        // 目标库故意放入旧成果、旧个人信息和旧附件，导入后都必须消失。
-        let stale_file = target_db.save_attachment("旧材料.pdf", b"stale").unwrap();
-        target_db
-            .upsert(&entry("stale-entry", Some(stale_file.clone())))
+        // 目标账号故意放入旧成果、旧个人信息和旧附件，导入后都必须消失。
+        let stale_file = target_db
+            .save_attachment(USER, "旧材料.pdf", b"stale")
             .unwrap();
         target_db
-            .set_profile(&HashMap::from([("name".to_string(), "旧姓名".to_string())]))
+            .upsert(USER, &entry("stale-entry", Some(stale_file.clone())))
+            .unwrap();
+        target_db
+            .set_profile(
+                USER,
+                &HashMap::from([("name".to_string(), "旧姓名".to_string())]),
+            )
             .unwrap();
 
-        let file = source_db.save_attachment("证明.pdf", b"proof").unwrap();
-        let empty = source_db.save_attachment("待补.txt", b"").unwrap();
+        let file = source_db
+            .save_attachment(USER, "证明.pdf", b"proof")
+            .unwrap();
+        let empty = source_db.save_attachment(USER, "待补.txt", b"").unwrap();
         source_db
-            .upsert(&entry("with-file", Some(file.clone())))
+            .upsert(USER, &entry("with-file", Some(file.clone())))
             .unwrap();
         source_db
-            .upsert(&entry("empty-file", Some(empty.clone())))
+            .upsert(USER, &entry("empty-file", Some(empty.clone())))
             .unwrap();
-        source_db.upsert(&entry("no-file", None)).unwrap();
+        source_db.upsert(USER, &entry("no-file", None)).unwrap();
         source_db
-            .set_profile(&HashMap::from([("photo".to_string(), file.clone())]))
+            .set_profile(USER, &HashMap::from([("photo".to_string(), file.clone())]))
             .unwrap();
 
-        let json = export(&source_db, "2026-12-06T00:00:00Z").unwrap();
-        let summary = import(&target_db, &json).unwrap();
+        let json = export(&source_db, USER, "2026-12-06T00:00:00Z").unwrap();
+        let summary = import(&target_db, USER, &json).unwrap();
         assert_eq!(summary.entries, 3);
         assert_eq!(summary.attachments, 2);
         assert_eq!(summary.missing_attachments, 0);
         assert!(summary.profile_imported);
-        assert_eq!(target_db.list().unwrap().len(), 3);
-        assert!(target_db.get("stale-entry").unwrap().is_none());
+        assert_eq!(target_db.list(USER).unwrap().len(), 3);
+        assert!(target_db.get(USER, "stale-entry").unwrap().is_none());
         assert!(!Path::new(&stale_file).exists());
 
-        let restored = target_db.get("with-file").unwrap().unwrap();
+        let restored = target_db.get(USER, "with-file").unwrap().unwrap();
         let restored_path = restored.attachment_path.unwrap();
         assert_ne!(restored_path, file);
-        assert_eq!(target_db.read_attachment(&restored_path).unwrap(), b"proof");
+        assert_eq!(
+            target_db.read_attachment(USER, &restored_path).unwrap(),
+            b"proof"
+        );
         let empty_path = target_db
-            .get("empty-file")
+            .get(USER, "empty-file")
             .unwrap()
             .unwrap()
             .attachment_path
             .unwrap();
-        assert!(target_db.read_attachment(&empty_path).unwrap().is_empty());
         assert!(target_db
-            .get("no-file")
+            .read_attachment(USER, &empty_path)
+            .unwrap()
+            .is_empty());
+        assert!(target_db
+            .get(USER, "no-file")
             .unwrap()
             .unwrap()
             .attachment_path
             .is_none());
-        let profile = target_db.get_profile().unwrap();
+        let profile = target_db.get_profile(USER).unwrap();
         assert_eq!(profile.get("photo"), Some(&restored_path));
         assert!(!profile.contains_key("name"));
     }
@@ -275,9 +290,12 @@ mod tests {
     fn imports_legacy_backup_as_complete_replacement() {
         let target = test_dir("legacy");
         let db = Db::open(&target.0).unwrap();
-        db.upsert(&entry("stale-entry", None)).unwrap();
-        db.set_profile(&HashMap::from([("name".to_string(), "旧姓名".to_string())]))
-            .unwrap();
+        db.upsert(USER, &entry("stale-entry", None)).unwrap();
+        db.set_profile(
+            USER,
+            &HashMap::from([("name".to_string(), "旧姓名".to_string())]),
+        )
+        .unwrap();
         let json = serde_json::json!({
             "app": "cv-vault",
             "version": 1,
@@ -285,25 +303,64 @@ mod tests {
             "entries": [entry("legacy-entry", None)]
         })
         .to_string();
-        let summary = import(&db, &json).unwrap();
+        let summary = import(&db, USER, &json).unwrap();
         assert_eq!(summary.entries, 1);
         assert_eq!(summary.attachments, 0);
         assert!(!summary.profile_imported);
-        assert!(db.get("stale-entry").unwrap().is_none());
-        assert!(db.get_profile().unwrap().is_empty());
+        assert!(db.get(USER, "stale-entry").unwrap().is_none());
+        assert!(db.get_profile(USER).unwrap().is_empty());
+    }
+
+    #[test]
+    fn import_replaces_only_the_authenticated_account() {
+        let dir = test_dir("account-scoped-import");
+        let db = Db::open(&dir.0).unwrap();
+        let alice_file = db.save_attachment(USER, "alice.txt", b"alice").unwrap();
+        let bob_file = db.save_attachment("bob", "bob.txt", b"bob").unwrap();
+        db.upsert(USER, &entry("alice", Some(alice_file.clone())))
+            .unwrap();
+        db.upsert("bob", &entry("bob-old", Some(bob_file.clone())))
+            .unwrap();
+        db.set_profile(
+            USER,
+            &HashMap::from([("name".to_string(), "Alice".to_string())]),
+        )
+        .unwrap();
+        db.set_profile(
+            "bob",
+            &HashMap::from([("name".to_string(), "Bob".to_string())]),
+        )
+        .unwrap();
+
+        let json = export(&db, USER, "2026-12-06T00:00:00Z").unwrap();
+        import(&db, "bob", &json).unwrap();
+
+        assert!(db.get(USER, "alice").unwrap().is_some());
+        assert!(db.get("bob", "bob-old").unwrap().is_none());
+        assert!(db.get("bob", "alice").unwrap().is_some());
+        assert_eq!(db.read_attachment(USER, &alice_file).unwrap(), b"alice");
+        assert!(!Path::new(&bob_file).exists());
+        assert_eq!(
+            db.get_profile(USER).unwrap().get("name"),
+            Some(&"Alice".to_string())
+        );
+        assert_eq!(
+            db.get_profile("bob").unwrap().get("name"),
+            Some(&"Alice".to_string())
+        );
     }
 
     #[test]
     fn invalid_material_does_not_clear_current_archive() {
         let target = test_dir("invalid");
         let db = Db::open(&target.0).unwrap();
-        let file = db.save_attachment("现有.pdf", b"current").unwrap();
-        db.upsert(&entry("current-entry", Some(file.clone())))
+        let file = db.save_attachment(USER, "现有.pdf", b"current").unwrap();
+        db.upsert(USER, &entry("current-entry", Some(file.clone())))
             .unwrap();
-        db.set_profile(&HashMap::from([(
-            "name".to_string(),
-            "当前用户".to_string(),
-        )]))
+        db.set_profile(
+            USER,
+            &HashMap::from([("name".to_string(), "当前用户".to_string())]),
+        )
         .unwrap();
         let json = serde_json::json!({
             "app": "cv-vault",
@@ -317,9 +374,12 @@ mod tests {
             }]
         })
         .to_string();
-        assert!(import(&db, &json).is_err());
-        assert!(db.get("current-entry").unwrap().is_some());
-        assert_eq!(db.read_attachment(&file).unwrap(), b"current");
-        assert_eq!(db.get_profile().unwrap().get("name").unwrap(), "当前用户");
+        assert!(import(&db, USER, &json).is_err());
+        assert!(db.get(USER, "current-entry").unwrap().is_some());
+        assert_eq!(db.read_attachment(USER, &file).unwrap(), b"current");
+        assert_eq!(
+            db.get_profile(USER).unwrap().get("name").unwrap(),
+            "当前用户"
+        );
     }
 }

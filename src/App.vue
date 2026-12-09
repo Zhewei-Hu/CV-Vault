@@ -328,7 +328,11 @@ onMounted(async () => {
             @open-settings="tab = 'settings'"
           />
           <SettingsPage v-else-if="tab === 'settings'" />
-          <MaterialsPage v-else-if="tab === 'materials'" />
+          <!-- 材料页仅隐藏不销毁：切走后输入、结果和正在生成的任务都会保留。 -->
+          <MaterialsPage
+            v-if="profile && !profileOnboarding"
+            v-show="tab === 'materials'"
+          />
           <!-- 简历页仅隐藏不销毁：切换标签后 AI 生成与进度仍在后台继续。 -->
           <ResumeGenerator
             v-if="profile && !profileOnboarding"

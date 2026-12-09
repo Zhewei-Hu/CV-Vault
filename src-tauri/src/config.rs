@@ -4,9 +4,9 @@
 //! 专用配置文件 `ai.config.json`（JSON 格式），由本模块负责读取。
 //!
 //! 配置文件搜索顺序（先到先用）：
-//! 1. 环境变量 `CVVAULT_AI_CONFIG` 指定的完整路径；
-//! 2. 数据目录下的 `ai.config.json`（桌面端为系统应用数据目录，
-//!    服务端为 `./data` 或 `CVVAULT_DATA_DIR` 目录）。
+//! 1. 当前账号的 `users/<user_id>/ai.config.json`；
+//! 2. 环境变量 `CVVAULT_AI_CONFIG` 指定的部署级公共兜底配置。
+//! 旧版根目录 `ai.config.json` 会由数据层迁移给旧档案所属账号。
 //!
 //! 配置文件里出现的字段会覆盖前端界面配置——即「文件优先」：
 //! 团队/个人统一由文件管理 key，界面里只调模型、联网搜索等非敏感项。
@@ -42,27 +42,26 @@ pub fn load(path: &Path) -> Result<Option<AIConfigFile>, String> {
     Ok(Some(config))
 }
 
-/// 按搜索顺序定位配置文件并加载。
-/// data_dir 为数据目录（桌面端应用数据目录 / 服务端 ./data）。
-/// 两个来源都不存在时返回 None。
-pub fn load_default(data_dir: &Path) -> Result<Option<AIConfigFile>, String> {
+/// 优先读取当前账号配置；未配置时可显式使用部署级环境变量兜底。
+/// 不读取旧版根目录配置，避免它再次成为所有账号的共享密钥。
+pub fn load_default(data_dir: &Path, user_id: &str) -> Result<Option<AIConfigFile>, String> {
+    let user_path = data_dir.join("users").join(user_id).join("ai.config.json");
+    if user_path.is_file() {
+        return load(&user_path);
+    }
     if let Ok(env_path) = std::env::var("CVVAULT_AI_CONFIG") {
         let p = Path::new(&env_path);
         if p.is_file() {
             return load(p);
         }
     }
-    load(&data_dir.join("ai.config.json"))
+    Ok(None)
 }
 
-/// 保存设置页提交的 AI 配置；JSON 只作为内部传输格式。
+/// 设置页始终保存到当前账号目录，不覆盖部署级公共配置。
 /// 完整校验通过后才写文件，无效输入不会破坏已有密钥。
-pub fn save(data_dir: &Path, json: &str) -> Result<AIConfigFile, String> {
-    let path = std::env::var("CVVAULT_AI_CONFIG")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| data_dir.join("ai.config.json"));
+pub fn save(data_dir: &Path, user_id: &str, json: &str) -> Result<AIConfigFile, String> {
+    let path = data_dir.join("users").join(user_id).join("ai.config.json");
     save_to(&path, json)
 }
 

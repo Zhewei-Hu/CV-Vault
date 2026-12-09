@@ -10,11 +10,12 @@ use std::collections::HashMap;
 /// 输出契约：AI 生成简历的硬性规则。
 /// 核心是「只输出 HTML」与「数据不编造」，其余设计自由度交给模型。
 const RESUME_CONTRACT: &str = r#"你是资深简历设计师兼前端工程师。任务：根据用户档案与
-成果条目，输出一份完整、精美的中文简历 HTML 文档。
+成果条目，输出一份完整、精美的简历 HTML 文档。
 
 硬性要求：
 1. 只输出 HTML 代码本身，不要任何解释文字、不要用 markdown 代码块包裹。
-2. 单文件自包含：CSS 写在 <style> 标签内，中文字体栈（"Microsoft YaHei","PingFang SC"）。
+2. 单文件自包含：CSS 写在 <style> 标签内，字体栈适配输出语言；中文使用
+   "Microsoft YaHei","PingFang SC"，英文使用 Arial,Helvetica,sans-serif。
 3. A4 打印友好：正文 max-width 760px 居中，白底，页边距合理，适合浏览器直接打印成 PDF。
 4. 头部个人信息区：姓名大字 + 学校 / 专业 / 学历 / 年级一行 + 联系方式一行
    （电话 / 邮箱 / 现居地 / 政治面貌，缺失的省略）；
@@ -29,6 +30,26 @@ const RESUME_CONTRACT: &str = r#"你是资深简历设计师兼前端工程师�
    （左侧竖条或下划线）、级别徽章、链接色等，整体克制专业。
 8. 设计要比「普通模板」更讲究：适当的留白、字重对比（标题 600 / 正文 400）、
    行间节奏（条目间距 8~12px）、章节间分割线或留白分区。"#;
+
+/// 输出语言是用户明确选择的全局要求，优先于模板原文及附加意见中的语言线索。
+pub fn language_instruction(english: bool) -> &'static str {
+    if english {
+        r#"
+
+===== 输出语言：English（英文版，最高优先级）=====
+1. 生成自然、专业、可直接投递的英文简历。将个人简介、学校 / 专业 / 学历 / 年级、
+   章节标题、成果标题、级别和描述准确翻译并改写为英文，不保留中文模板标题。
+2. 姓名按档案原文保留；没有拼音或英文姓名时严禁自行编造。邮箱、电话、日期与数字不变。
+3. 无可靠英文译名的专有名词可保留原文，不得虚构官方译名、经历、技能或资质。
+4. HTML 根元素使用 lang="en-US"，正文使用英文字体栈，排版符合英文简历习惯。
+5. 参考模板仅决定视觉结构；其语言文字不得覆盖当前用户选择。"#
+    } else {
+        r#"
+
+===== 输出语言：中文（默认）=====
+使用自然、专业的中文生成简历，HTML 根元素使用 lang="zh-CN"。"#
+    }
+}
 
 /// 参考文件使用独立契约，不能继承内置模板的居中头部和自由设计规则。
 const REFERENCE_RESUME_CONTRACT: &str = r#"你是简历版式复刻引擎，不是自由设计师。任务：
@@ -106,4 +127,25 @@ pub fn build_reference_resume_prompt(
          ===== 当前用户成果条目（唯一经历来源）=====\n{entries_json}\
          {fixed_layout}"
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn english_contract_requires_translation_without_inventing_names() {
+        let prompt = language_instruction(true);
+        assert!(prompt.contains("English"));
+        assert!(prompt.contains("翻译并改写为英文"));
+        assert!(prompt.contains("lang=\"en-US\""));
+        assert!(prompt.contains("严禁自行编造"));
+    }
+
+    #[test]
+    fn chinese_contract_is_the_default() {
+        let prompt = language_instruction(false);
+        assert!(prompt.contains("输出语言：中文"));
+        assert!(prompt.contains("lang=\"zh-CN\""));
+    }
 }

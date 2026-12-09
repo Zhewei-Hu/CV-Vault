@@ -77,14 +77,14 @@ src-tauri/src/agent/
 ## 5. RAG、Skill 与个人记忆
 
 - RAG 语料在 SQLite `knowledge`，当前按关键词评分；事实扩充修改 `rag.rs` 或导入带 `knowledge` 的 Skill。
-- Skill 的 `prompt` 注入登记提示词，`enabled` 控制启停。
+- Skill 按账号保存，`prompt` 只注入该账号的登记提示词，`enabled` 控制启停；附带的 RAG 知识仍是实例公共语料。
 - 档案摘要包含真实 id，供修改和删除定位。
 - 个人侧写只归纳类别结构、最近动态、意向、缺口和优势科目，不虚构能力。
-- 前端保存最近 100 条会话，包含工具消息和资料卡恢复信息。
+- 前端按账号命名空间保存最近 100 条会话，包含工具消息和资料卡恢复信息，退出再登录其他账号不会看到原会话。
 
 ## 6. 配置与安全
 
-`AIConfig = baseUrl + apiKey + model + temperature? + enableWebSearch`。设置页保存到独立 `ai.config.json`，每次请求统一合并后端配置。`temperature` 留空时不进入模型请求，由服务商使用默认值；只有模型明确要求固定温度时才填写。
+`AIConfig = baseUrl + apiKey + model + temperature? + enableWebSearch`。设置页保存到当前账号的 `users/<user_id>/ai.config.json`，每次请求统一合并后端配置；`CVVAULT_AI_CONFIG` 仅作为部署级公共兜底。`temperature` 留空时不进入模型请求，由服务商使用默认值；只有模型明确要求固定温度时才填写。
 
 `web_search` 仅用于智谱接口；PPIO 等兼容服务必须关闭。上传文档只作为模型输入，不被自动视为已保存证明。
 

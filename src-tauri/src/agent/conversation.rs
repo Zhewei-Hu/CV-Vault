@@ -16,9 +16,10 @@ pub async fn run_turn(
     config: &AIConfig,
     history: Vec<ChatMessage>,
     entries: &[Entry],
+    user_id: &str,
     db: &Db,
 ) -> Result<AgentTurnResult, String> {
-    run_turn_with_policy(config, history, entries, db, LoopPolicy::default()).await
+    run_turn_with_policy(config, history, entries, user_id, db, LoopPolicy::default()).await
 }
 
 /// 执行一轮对话，并返回结构化运行事件（不是模型私有思维链）。
@@ -26,6 +27,7 @@ pub async fn run_turn_with_policy(
     config: &AIConfig,
     mut history: Vec<ChatMessage>,
     entries: &[Entry],
+    user_id: &str,
     db: &Db,
     policy: LoopPolicy,
 ) -> Result<AgentTurnResult, String> {
@@ -36,8 +38,8 @@ pub async fn run_turn_with_policy(
         .and_then(|message| message.content.clone())
         .unwrap_or_default();
     let knowledge = rag::retrieve(db, &query, RAG_LIMIT);
-    let profile = db.get_profile().unwrap_or_default();
-    let skills = db.enabled_skills().unwrap_or_default();
+    let profile = db.get_profile(user_id).unwrap_or_default();
+    let skills = db.enabled_skills(user_id).unwrap_or_default();
     let system_prompt = build_system_prompt(entries, &knowledge, &profile, &skills);
     let tools = tool_defs();
     let mut entries_by_anchor: Vec<AnchorEntries> = Vec::new();
@@ -74,7 +76,7 @@ pub async fn run_turn_with_policy(
         let anchor_index = history.len() - 1;
         let mut registered = Vec::new();
         for call in &calls {
-            let result = execute(call, db);
+            let result = execute(call, db, user_id);
             if let Some(entry) = result.entry {
                 registered.push(entry);
             }

@@ -5,7 +5,7 @@ export { DEFAULT_CONFIG, loadAIConfig, saveAIConfig, mergeConfig } from "./confi
 export type { AIConfig, AIConfigFile } from "./config";
 export { runAgentTurn, polishEntries, generateResume, generateMaterials } from "./turn";
 export type { AgentTurnResult, ChatMessage } from "./types";
-export type { GeneratedResume, MaterialsResult, PolishedItem } from "./turn";
+export type { GeneratedResume, MaterialsResult, PolishedItem, ResumeLanguage } from "./turn";
 export {
   clearChatMessages,
   loadChatMessages,

@@ -6,7 +6,9 @@
 //! （照片体积大，不进提示词）。
 
 use super::client::{chat_once, chat_once_with_images};
-use super::prompts::resume::{build_reference_resume_prompt, build_resume_prompt};
+use super::prompts::resume::{
+    build_reference_resume_prompt, build_resume_prompt, language_instruction,
+};
 use super::{AIConfig, ChatMessage};
 use crate::db::Entry;
 use serde::{Deserialize, Serialize};
@@ -19,6 +21,15 @@ pub struct GeneratedResume {
     pub html: String,
 }
 
+/// 前端语言选项；旧客户端未传 language 时默认中文。
+#[derive(Debug, Default, Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ResumeLanguage {
+    #[default]
+    Zh,
+    En,
+}
+
 /// 执行一次简历生成：内置 XML 走文本通道，用户参考文件走视觉通道。
 /// instructions 为用户的附加需求 / 修改意见（如「突出竞赛」「改成两栏」）。
 pub async fn generate(
@@ -27,6 +38,7 @@ pub async fn generate(
     profile: &HashMap<String, String>,
     template_xml: &str,
     has_photo: bool,
+    language: ResumeLanguage,
     instructions: Option<&str>,
     reference_images: &[String],
     reference_text: Option<&str>,
@@ -57,6 +69,7 @@ pub async fn generate(
             ));
         }
     }
+    system.push_str(language_instruction(matches!(language, ResumeLanguage::En)));
     let user_prompt =
         "请根据以上信息生成简历 HTML。参考文件只用于设计，不能复制其中的示例人物和经历。";
     let reply = if reference_mode {

@@ -18,6 +18,7 @@
 import type { Category } from "../types";
 import { CATEGORY_LABELS } from "../types";
 import type { ResumeTemplate } from "./types";
+import { accountStorageKey } from "../services/accountScope";
 
 export type { ResumeTemplate } from "./types";
 
@@ -116,9 +117,13 @@ export function templateFromXml(id: string, xml: string): ResumeTemplate | strin
 
 const CUSTOM_KEY = "cvvault-resume-templates";
 
+function customKey(): string {
+  return accountStorageKey(CUSTOM_KEY);
+}
+
 /** 载入用户上传的自定义模板；解析失败返回空列表 */
 export function loadCustomTemplates(): ResumeTemplate[] {
-  const raw = localStorage.getItem(CUSTOM_KEY);
+  const raw = localStorage.getItem(customKey());
   if (!raw) return [];
   try {
     return JSON.parse(raw) as ResumeTemplate[];
@@ -129,5 +134,5 @@ export function loadCustomTemplates(): ResumeTemplate[] {
 
 /** 保存自定义模板列表（上传 / 删除后调用） */
 export function saveCustomTemplates(list: ResumeTemplate[]): void {
-  localStorage.setItem(CUSTOM_KEY, JSON.stringify(list));
+  localStorage.setItem(customKey(), JSON.stringify(list));
 }

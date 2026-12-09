@@ -1,12 +1,14 @@
 // 智能体配置：三段式接口配置（OpenAI 兼容）+ 可选温度 + 联网搜索开关。
 //
-// 安全说明：API Key 优先从后端配置文件 ai.config.json 读取（桌面端应用
-// 数据目录 / 服务端 ./data，可用环境变量 CVVAULT_AI_CONFIG 覆盖路径），
+// 安全说明：API Key 优先从当前账号的 users/<user_id>/ai.config.json 读取
+//（CVVAULT_AI_CONFIG 可提供部署级公共兜底配置），
 // 与代码、工具完全分离；请求由本机直接发往模型服务商，不经过任何中间服务器。
 // 配置文件没有的字段才用界面配置（localStorage）兜底，且界面保存时
 // 不会把文件里的 key 写进 localStorage。
 
 /** AI 接口配置 */
+import { accountStorageKey } from "../accountScope";
+
 export interface AIConfig {
   baseUrl: string;
   apiKey: string;
@@ -38,7 +40,7 @@ export const DEFAULT_CONFIG: AIConfig = {
 };
 
 export function loadAIConfig(): AIConfig {
-  const raw = localStorage.getItem(CONFIG_KEY);
+  const raw = localStorage.getItem(accountStorageKey(CONFIG_KEY));
   if (!raw) return { ...DEFAULT_CONFIG };
   try {
     return { ...DEFAULT_CONFIG, ...(JSON.parse(raw) as Partial<AIConfig>) };
@@ -51,10 +53,10 @@ export function loadAIConfig(): AIConfig {
 export function saveAIConfig(config: AIConfig, apiKeyFromFile = false): void {
   if (apiKeyFromFile) {
     const { apiKey: _, ...rest } = config;
-    localStorage.setItem(CONFIG_KEY, JSON.stringify(rest));
+    localStorage.setItem(accountStorageKey(CONFIG_KEY), JSON.stringify(rest));
     return;
   }
-  localStorage.setItem(CONFIG_KEY, JSON.stringify(config));
+  localStorage.setItem(accountStorageKey(CONFIG_KEY), JSON.stringify(config));
 }
 
 /**

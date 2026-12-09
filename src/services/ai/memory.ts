@@ -1,5 +1,6 @@
 // 会话持久化：聊天消息存 localStorage，切换标签页 / 重启应用后对话不丢失。
 import type { ChatMessage } from "./types";
+import { accountStorageKey } from "../accountScope";
 
 /** 会话在 localStorage 中的存储 key */
 const CHAT_KEY = "cvvault-ai-chat";
@@ -8,11 +9,11 @@ const CHAT_KEY = "cvvault-ai-chat";
 const CHAT_LIMIT = 100;
 
 export function saveChatMessages(messages: ChatMessage[]): void {
-  localStorage.setItem(CHAT_KEY, JSON.stringify(messages.slice(-CHAT_LIMIT)));
+  localStorage.setItem(accountStorageKey(CHAT_KEY), JSON.stringify(messages.slice(-CHAT_LIMIT)));
 }
 
 export function loadChatMessages(): ChatMessage[] {
-  const raw = localStorage.getItem(CHAT_KEY);
+  const raw = localStorage.getItem(accountStorageKey(CHAT_KEY));
   if (!raw) return [];
   try {
     return JSON.parse(raw) as ChatMessage[];
@@ -23,7 +24,7 @@ export function loadChatMessages(): ChatMessage[] {
 
 /** 清空会话（保留开场白由组件重新注入） */
 export function clearChatMessages(): void {
-  localStorage.removeItem(CHAT_KEY);
+  localStorage.removeItem(accountStorageKey(CHAT_KEY));
 }
 
 /** 把旧格式（```json 代码块）的草稿文本替换为占位文本。

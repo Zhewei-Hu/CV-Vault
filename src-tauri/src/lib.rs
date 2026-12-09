@@ -59,16 +59,25 @@ fn current_user(state: tauri::State<'_, Db>, token: String) -> Result<Option<Aut
     auth::current_user(&state, &token)
 }
 
-/// 读取 AI 接口配置文件（ai.config.json），不存在返回 None。
+/// 读取当前账号 AI 配置，不存在时可使用部署级公共兜底。
 #[tauri::command]
-fn get_ai_config(state: tauri::State<'_, Db>) -> Result<Option<AIConfigFile>, String> {
-    config::load_default(state.dir())
+fn get_ai_config(
+    state: tauri::State<'_, Db>,
+    token: String,
+) -> Result<Option<AIConfigFile>, String> {
+    let user = auth::require_user(&state, &token)?;
+    config::load_default(state.dir(), &user.id)
 }
 
-/// 保存设置页表单提交的 AI 配置；后端校验后写入独立配置文件。
+/// 保存当前账号的 AI 配置；后端校验后写入账号独立配置文件。
 #[tauri::command]
-fn save_ai_config(state: tauri::State<'_, Db>, json: String) -> Result<AIConfigFile, String> {
-    config::save(state.dir(), &json)
+fn save_ai_config(
+    state: tauri::State<'_, Db>,
+    token: String,
+    json: String,
+) -> Result<AIConfigFile, String> {
+    let user = auth::require_user(&state, &token)?;
+    config::save(state.dir(), &user.id, &json)
 }
 
 /// AI 对话一轮：智能体后端完整执行 agent loop（工具调用 → 执行 → 回传）。
@@ -79,9 +88,11 @@ async fn ai_turn(
     config: AIConfig,
     history: Vec<ChatMessage>,
     entries: Vec<Entry>,
+    token: String,
     state: tauri::State<'_, Db>,
 ) -> Result<AgentTurnResult, String> {
-    agent::conversation::run_turn(&config, history, &entries, &state).await
+    let user = auth::require_user(&state, &token)?;
+    agent::conversation::run_turn(&config, history, &entries, &user.id, &state).await
 }
 
 /// AI 简历润色：把选中的条目描述改写成简历语言（不改写数据库）
@@ -89,7 +100,10 @@ async fn ai_turn(
 async fn ai_polish(
     config: AIConfig,
     entries: Vec<Entry>,
+    token: String,
+    state: tauri::State<'_, Db>,
 ) -> Result<Vec<agent::polish::PolishedItem>, String> {
+    auth::require_user(&state, &token)?;
     agent::polish::polish(&config, &entries).await
 }
 
@@ -97,23 +111,28 @@ async fn ai_polish(
 /// templateXml 作为设计范例注入提示词；hasPhoto 决定是否需要 __PHOTO__ 占位。
 #[tauri::command]
 async fn ai_generate_resume(
+    state: tauri::State<'_, Db>,
+    token: String,
     config: AIConfig,
     entries: Vec<Entry>,
     profile: std::collections::HashMap<String, String>,
     template_xml: String,
     has_photo: bool,
+    language: Option<agent::resume::ResumeLanguage>,
     instructions: Option<String>,
     reference_images: Option<Vec<String>>,
     reference_text: Option<String>,
     reference_layout: Option<String>,
     base_html: Option<String>,
 ) -> Result<agent::resume::GeneratedResume, String> {
+    auth::require_user(&state, &token)?;
     agent::resume::generate(
         &config,
         &entries,
         &profile,
         &template_xml,
         has_photo,
+        language.unwrap_or_default(),
         instructions.as_deref(),
         reference_images.as_deref().unwrap_or(&[]),
         reference_text.as_deref(),
@@ -127,49 +146,62 @@ async fn ai_generate_resume(
 #[tauri::command]
 async fn ai_generate_materials(
     state: tauri::State<'_, Db>,
+    token: String,
     config: AIConfig,
     notice_text: String,
 ) -> Result<agent::materials::MaterialsResult, String> {
-    agent::materials::generate(state.inner(), &config, &notice_text).await
+    let user = auth::require_user(&state, &token)?;
+    agent::materials::generate(state.inner(), &user.id, &config, &notice_text).await
 }
 
 /// 查询全部成果条目（时间线数据源）
 #[tauri::command]
-fn list_entries(state: tauri::State<'_, Db>) -> Result<Vec<Entry>, String> {
-    state.list()
+fn list_entries(state: tauri::State<'_, Db>, token: String) -> Result<Vec<Entry>, String> {
+    let user = auth::require_user(&state, &token)?;
+    state.list(&user.id)
 }
 
 /// 新增一条成果（录入表单提交）
 #[tauri::command]
-fn create_entry(state: tauri::State<'_, Db>, entry: Entry) -> Result<(), String> {
-    state.upsert(&entry)
+fn create_entry(state: tauri::State<'_, Db>, token: String, entry: Entry) -> Result<(), String> {
+    let user = auth::require_user(&state, &token)?;
+    state.upsert(&user.id, &entry)
 }
 
 /// 更新一条成果（编辑保存，与新增共用 upsert）
 #[tauri::command]
-fn update_entry(state: tauri::State<'_, Db>, entry: Entry) -> Result<(), String> {
-    state.upsert(&entry)
+fn update_entry(state: tauri::State<'_, Db>, token: String, entry: Entry) -> Result<(), String> {
+    let user = auth::require_user(&state, &token)?;
+    state.upsert(&user.id, &entry)
 }
 
 /// 删除一条成果
 #[tauri::command]
-fn delete_entry(state: tauri::State<'_, Db>, id: String) -> Result<(), String> {
-    state.delete(&id)
+fn delete_entry(state: tauri::State<'_, Db>, token: String, id: String) -> Result<(), String> {
+    let user = auth::require_user(&state, &token)?;
+    state.delete(&user.id, &id)
 }
 
 /// 导出成果、个人信息与实际附件；时间戳由前端生成（ISO 格式）。
 #[tauri::command]
-fn export_backup(state: tauri::State<'_, Db>, exported_at: String) -> Result<String, String> {
-    backup::export(&state, &exported_at)
+fn export_backup(
+    state: tauri::State<'_, Db>,
+    token: String,
+    exported_at: String,
+) -> Result<String, String> {
+    let user = auth::require_user(&state, &token)?;
+    backup::export(&state, &user.id, &exported_at)
 }
 
 /// 从备份 JSON 导入，返回成果 / 材料 / 缺失材料的明确计数。
 #[tauri::command]
 fn import_backup(
     state: tauri::State<'_, Db>,
+    token: String,
     json: String,
 ) -> Result<backup::ImportSummary, String> {
-    backup::import(&state, &json)
+    let user = auth::require_user(&state, &token)?;
+    backup::import(&state, &user.id, &json)
 }
 
 /// 保存证明材料（证书扫描件、PDF 等）：交给数据层落盘到数据目录
@@ -177,68 +209,103 @@ fn import_backup(
 #[tauri::command]
 fn save_attachment(
     state: tauri::State<'_, Db>,
+    token: String,
     file_name: String,
     data: Vec<u8>,
 ) -> Result<String, String> {
-    state.save_attachment(&file_name, &data)
+    let user = auth::require_user(&state, &token)?;
+    state.save_attachment(&user.id, &file_name, &data)
 }
 
 /// 读取个人信息档案（简历生成器与基本信息页共用）
 #[tauri::command]
 fn get_profile(
     state: tauri::State<'_, Db>,
+    token: String,
 ) -> Result<std::collections::HashMap<String, String>, String> {
-    state.get_profile()
+    let user = auth::require_user(&state, &token)?;
+    state.get_profile(&user.id)
 }
 
 /// 写入个人信息档案（整体覆盖，空字段自动剔除）
 #[tauri::command]
 fn set_profile(
     state: tauri::State<'_, Db>,
+    token: String,
     profile: std::collections::HashMap<String, String>,
 ) -> Result<(), String> {
-    state.set_profile(&profile)
+    let user = auth::require_user(&state, &token)?;
+    state.set_profile(&user.id, &profile)
 }
 
 /// 列出全部 AI 技能（含禁用的，管理界面用）
 #[tauri::command]
-fn list_skills(state: tauri::State<'_, Db>) -> Result<Vec<db::Skill>, String> {
-    state.list_skills()
+fn list_skills(state: tauri::State<'_, Db>, token: String) -> Result<Vec<db::Skill>, String> {
+    let user = auth::require_user(&state, &token)?;
+    state.list_skills(&user.id)
 }
 
-/// 导入 Skill 文件（JSON），返回技能名；附带知识条目同时写入 RAG 库
+/// 导入 Skill 文件（JSON），返回技能名；附带知识条目同时写入公共 RAG 库。
 #[tauri::command]
-fn import_skill(state: tauri::State<'_, Db>, json: String) -> Result<String, String> {
-    state.import_skill(&json)
+fn import_skill(
+    state: tauri::State<'_, Db>,
+    token: String,
+    json: String,
+) -> Result<String, String> {
+    let user = auth::require_user(&state, &token)?;
+    state.import_skill(&user.id, &json)
 }
 
-/// 启停某个技能
+/// 启停当前账号的某个技能。
 #[tauri::command]
-fn toggle_skill(state: tauri::State<'_, Db>, name: String, enabled: bool) -> Result<(), String> {
-    state.set_skill_enabled(&name, enabled)
+fn toggle_skill(
+    state: tauri::State<'_, Db>,
+    token: String,
+    name: String,
+    enabled: bool,
+) -> Result<(), String> {
+    let user = auth::require_user(&state, &token)?;
+    state.set_skill_enabled(&user.id, &name, enabled)
 }
 
-/// 删除某个技能
+/// 删除当前账号的某个技能。
 #[tauri::command]
-fn delete_skill(state: tauri::State<'_, Db>, name: String) -> Result<(), String> {
-    state.delete_skill(&name)
+fn delete_skill(state: tauri::State<'_, Db>, token: String, name: String) -> Result<(), String> {
+    let user = auth::require_user(&state, &token)?;
+    state.delete_skill(&user.id, &name)
 }
 
-/// 读取附件字节（简历照片渲染 / 证明材料预览），仅限 attachments 目录
+/// 读取当前账号附件字节，禁止通过其他账号的路径读取文件。
 #[tauri::command]
-fn read_attachment(state: tauri::State<'_, Db>, path: String) -> Result<Vec<u8>, String> {
-    state.read_attachment(&path)
+fn read_attachment(
+    state: tauri::State<'_, Db>,
+    token: String,
+    path: String,
+) -> Result<Vec<u8>, String> {
+    let user = auth::require_user(&state, &token)?;
+    state.read_attachment(&user.id, &path)
 }
 
 /// 解析 Excel 成绩表为二维字符串网格（自由导入：智能体提炼汇总指标与优势科目）
 #[tauri::command]
-fn parse_excel(data: Vec<u8>) -> Result<Vec<Vec<String>>, String> {
+fn parse_excel(
+    state: tauri::State<'_, Db>,
+    token: String,
+    data: Vec<u8>,
+) -> Result<Vec<Vec<String>>, String> {
+    auth::require_user(&state, &token)?;
     importer::parse_excel(&data)
 }
 
 /// 提取 PDF / DOCX / TXT / MD 正文；只返回文本，不创建档案或证明材料。
 #[tauri::command]
-fn parse_document(file_name: String, data: Vec<u8>) -> Result<String, String> {
+fn parse_document(
+    state: tauri::State<'_, Db>,
+    token: String,
+    file_name: String,
+    data: Vec<u8>,
+) -> Result<String, String> {
+    auth::require_user(&state, &token)?;
     importer::parse_document(&file_name, &data)
 }
 

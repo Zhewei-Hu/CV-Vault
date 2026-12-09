@@ -55,14 +55,15 @@ pub struct MaterialsResult {
 /// 一次完成申请书、材料清单和支撑材料 ZIP。
 pub async fn generate(
     db: &Db,
+    user_id: &str,
     config: &AIConfig,
     notice_text: &str,
 ) -> Result<MaterialsResult, String> {
     if notice_text.trim().is_empty() {
         return Err("请先粘贴通知原文，或写下你的需求".to_string());
     }
-    let entries = db.list()?;
-    let profile = db.get_profile()?;
+    let entries = db.list(user_id)?;
+    let profile = db.get_profile(user_id)?;
     let system = build_materials_prompt(&entries, &profile, notice_text);
     let history = vec![ChatMessage {
         role: "user".to_string(),
@@ -73,7 +74,7 @@ pub async fn generate(
     let reply = chat_once(config, &system, &history, &[]).await?;
     let text = reply.content.unwrap_or_default();
     let plan = parse_plan(&text)?;
-    package(db, plan)
+    package(db, user_id, plan)
 }
 
 fn parse_plan(text: &str) -> Result<MaterialPlan, String> {
@@ -97,7 +98,7 @@ fn parse_plan(text: &str) -> Result<MaterialPlan, String> {
 }
 
 /// 读取真实附件、列出缺项并打包。该函数不依赖 AI，便于独立测试。
-fn package(db: &Db, plan: MaterialPlan) -> Result<MaterialsResult, String> {
+fn package(db: &Db, user_id: &str, plan: MaterialPlan) -> Result<MaterialsResult, String> {
     let mut items = Vec::new();
     let mut missing = Vec::new();
     let mut files = Vec::new();
@@ -111,13 +112,13 @@ fn package(db: &Db, plan: MaterialPlan) -> Result<MaterialsResult, String> {
         let entry = requirement
             .entry_id
             .as_deref()
-            .and_then(|id| db.get(id).ok().flatten());
+            .and_then(|id| db.get(user_id, id).ok().flatten());
         let mut status = "missing".to_string();
         let mut file_name = None;
 
         if let Some(entry) = entry {
             if let Some(path) = entry.attachment_path.as_deref() {
-                if let Ok(bytes) = db.read_attachment(path) {
+                if let Ok(bytes) = db.read_attachment(user_id, path) {
                     let original = safe_file_name(path);
                     let archive_name = format!("{:02}-{original}", files.len() + 1);
                     files.push((archive_name.clone(), bytes));
@@ -230,7 +231,9 @@ mod tests {
                     .as_nanos()
             ));
         let db = Db::open(&dir).unwrap();
-        let path = db.save_attachment("成绩单.pdf", b"transcript").unwrap();
+        let path = db
+            .save_attachment("test-user", "成绩单.pdf", b"transcript")
+            .unwrap();
         let entry = Entry {
             id: "course-1".to_string(),
             category: "course".to_string(),
@@ -244,9 +247,10 @@ mod tests {
             extras: serde_json::json!({}),
             created_at: "2026-06-30T00:00:00Z".to_string(),
         };
-        db.upsert(&entry).unwrap();
+        db.upsert("test-user", &entry).unwrap();
         let result = package(
             &db,
+            "test-user",
             MaterialPlan {
                 application: "# 申请书\n\n正文".to_string(),
                 materials: vec![

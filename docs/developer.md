@@ -24,7 +24,8 @@
 src/
 ├── components/           # 页面、资料卡、日历、附件交互
 ├── services/
-│   ├── data.ts           # 数据、配置、附件、文件解析统一通道
+│   ├── data.ts           # 数据、配置、附件、文件解析统一通道与 token 注入
+│   ├── accountScope.ts   # localStorage / IndexedDB 的账号命名空间
 │   ├── ai/
 │   │   ├── turn.ts       # 各 AI 通道调用与后端配置合并
 │   │   ├── config.ts     # 界面配置与非敏感缓存
@@ -57,7 +58,8 @@ src-tauri/src/
 
 ```sql
 entries(
-  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  id TEXT NOT NULL,
   category TEXT NOT NULL,
   title TEXT NOT NULL,
   start_date TEXT NOT NULL,
@@ -67,11 +69,14 @@ entries(
   tags_json TEXT NOT NULL DEFAULT '[]',
   attachment_path TEXT,
   created_at TEXT NOT NULL,
-  extras_json TEXT NOT NULL DEFAULT '{}'
+  extras_json TEXT NOT NULL DEFAULT '{}',
+  PRIMARY KEY (user_id, id)
 )
-profile(key TEXT PRIMARY KEY, value TEXT)
+profile(user_id TEXT, key TEXT, value TEXT, PRIMARY KEY (user_id, key))
 knowledge(id INTEGER PRIMARY KEY, title TEXT UNIQUE, content TEXT, keywords TEXT)
-skills(name TEXT PRIMARY KEY, description TEXT, prompt TEXT, enabled INTEGER)
+skills(user_id TEXT, name TEXT, description TEXT, prompt TEXT, enabled INTEGER,
+       PRIMARY KEY (user_id, name))
+attachments(path TEXT PRIMARY KEY, user_id TEXT, created_at TEXT)
 users(id TEXT PRIMARY KEY, name TEXT, email TEXT UNIQUE,
       password_salt TEXT, password_hash TEXT, created_at TEXT)
 sessions(token TEXT PRIMARY KEY, user_id TEXT, created_at TEXT)
@@ -79,7 +84,9 @@ sessions(token TEXT PRIMARY KEY, user_id TEXT, created_at TEXT)
 
 类别固定为 `course / competition / research / project / volunteer / certificate / internship`。学业只保留一条汇总，`weightedScore / gpa / ranking / strengths` 等不确定字段放 `extras`。
 
-附件限制在数据目录 `attachments/`。桌面通过受限 asset 协议预览，网页通过 `/api/attachments/content` 获取。真实成果数据库首次为空，RAG 知识种子不属于个人档案。
+所有个人表查询都必须带 `user_id`，该值只能由后端通过会话 token 解析。复合主键保证不同账号即使从同一备份恢复相同条目 id，也不会互相覆盖。旧版共享数据在启动时迁移：归属最早注册账号；无账号旧库由首个注册账号认领。
+
+新附件保存在 `attachments/<user_id>/`，`attachments` 表记录路径归属；旧附件路径也会补录归属。桌面和网页都通过鉴权后的附件命令 / 接口读取，不能凭其他账号的路径访问。AI 配置保存于 `users/<user_id>/ai.config.json`。真实成果数据库首次为空，RAG 知识种子不属于个人档案。
 
 ## 4. 文件输入数据流
 
@@ -107,6 +114,8 @@ AI 内置通道：模板 XML + 个人信息 + 选中成果 + 用户意见 → �
 `utils/download.ts` 统一备份、材料 ZIP、HTML 和 PDF 下载，避免组件重复创建 Blob 和链接。
 
 ## 6. REST 接口
+
+除健康检查、注册、登录外，REST 请求都需携带 `Authorization: Bearer <token>`；静态页面除外。退出及会话校验仍使用既有 auth 请求体。桌面命令同样接收 token，并在 Rust 侧解析账号。
 
 | 方法与路径 | 用途 |
 | --- | --- |
@@ -146,7 +155,7 @@ Tauri 命令与领域操作一一对应。界面保存配置使用 `save_ai_conf
 }
 ```
 
-`dataBase64` 空字符串是合法零字节材料，`null` 是待补。导入先校验整个备份，再事务替换成果与个人信息并重建附件。v1 备份也按完整覆盖处理，坏备份不能清空现有档案。
+`dataBase64` 空字符串是合法零字节材料，`null` 是待补。导入先校验整个备份，再事务替换**当前账号**的成果与个人信息并只清理该账号附件。其他账号不受影响。v1 备份也按完整覆盖处理，坏备份不能清空现有档案。
 
 ## 8. Agent 扩展
 
@@ -175,11 +184,11 @@ npm run tauri build -- --bundles msi
 cargo build --release --manifest-path src-tauri/Cargo.toml --bin cv-vault-server
 ```
 
-当前 Rust 9 项单元测试通过，Vite 304 模块构建通过。隔离 REST 实测：首次数据库 0 条；TXT / DOCX / PDF 文本正确提取；不支持格式返回 HTTP 400；演示备份恢复 8 条成果与 7 份附件。真实浏览器下载 A4 PDF 成功，经页面渲染检查为 1 页、无空白页和渲染警告。发布验证必须使用独立 `CVVAULT_DATA_DIR`，不得接触真实档案。
+当前 Rust 18 项单元测试通过，包含双账号成果 / 个人信息 / 附件 / Skill / AI 配置隔离、相同 id 冲突、备份账号边界和旧库迁移。隔离 REST 实测：首次数据库 0 条；TXT / DOCX / PDF 文本正确提取；不支持格式返回 HTTP 400；演示备份恢复 8 条成果与 7 份附件。真实浏览器下载 A4 PDF 成功，经页面渲染检查为 1 页、无空白页和渲染警告。发布验证必须使用独立 `CVVAULT_DATA_DIR`，不得接触真实档案。
 
 ## 10. 已知边界
 
-- 当前账号是个人档案入口，不是多人数据隔离；不要公网开放。
+- 已支持私有部署下的多账号数据隔离；密码仍采用 SHA-256 加盐哈希，公网开放前还应升级慢哈希并配置 HTTPS、限流等安全措施。
 - RAG 为关键词检索，尚未引入 embedding。
 - 手机端为响应式网页，不是原生 App。
 - PDF 导入不含 OCR；PDF 导出主要为栅格化页面。

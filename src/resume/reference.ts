@@ -4,6 +4,7 @@ import html2canvas from "html2canvas";
 import type { Category } from "../types";
 import { CATEGORY_LABELS } from "../types";
 import type { ResumeTemplate } from "./types";
+import { accountStorageKey } from "../services/accountScope";
 
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const MAX_REFERENCE_PAGES = 3;
@@ -14,7 +15,7 @@ type ProgressCallback = (message: string) => void;
 
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 1);
+    const request = indexedDB.open(accountStorageKey(DB_NAME), 1);
     request.onupgradeneeded = () => {
       if (!request.result.objectStoreNames.contains(STORE_NAME)) {
         request.result.createObjectStore(STORE_NAME, { keyPath: "id" });

@@ -2,8 +2,9 @@
 //!
 //! 账号逻辑独立于此模块，数据库只负责提供连接。密码不明文落库，
 //! 使用随机 salt + SHA-256；token 由操作系统随机数生成。
-//! 当前版本是个人本地应用的访问门禁，成果与个人信息仍是单份共享档案，
-//! 尚未实现多用户数据隔离，不应直接作为公网多租户认证方案。
+//! 所有个人数据接口均须通过 token 解析 user_id，数据库查询再按该 id 隔离。
+//! 该方案适用于本机或私有服务端多人使用；公网部署仍需另行配置 HTTPS、
+//! 限流等基础设施。
 
 use crate::db::Db;
 use crate::timeutil::now_iso;
@@ -110,6 +111,9 @@ fn validate_password(password: &str) -> Result<(), String> {
 
 /// 创建一条持久会话，重启应用后仍可凭 token 恢复登录。
 fn create_session(db: &Db, user: AuthUser) -> Result<AuthSession, String> {
+    // 无账号的旧版共享数据由首个成功注册 / 登录的账号认领。
+    // 对正常账号该操作不会匹配任何行。
+    db.claim_legacy_data(&user.id)?;
     let token = random_hex(32)?;
     db.with_conn(|conn| {
         conn.execute(
@@ -228,4 +232,12 @@ pub fn current_user(db: &Db, token: &str) -> Result<Option<AuthUser>, String> {
         .optional()
         .map_err(|e| e.to_string())
     })
+}
+
+/// 个人数据命令 / REST 的统一鉴权入口；无效或已退出 token 不得访问档案。
+pub fn require_user(db: &Db, token: &str) -> Result<AuthUser, String> {
+    if token.trim().is_empty() {
+        return Err("请先登录后再访问个人档案".to_string());
+    }
+    current_user(db, token)?.ok_or_else(|| "登录已失效，请重新登录".to_string())
 }

@@ -178,7 +178,7 @@ fn gen_id() -> String {
 
 /// 执行 register_entry：解析参数 → 校验 → 补齐 id / createdAt → 直接写入 SQLite。
 /// 结果文本为入库条目的 JSON，前端凭它把资料卡绑定到真实记录。
-fn exec_register(call: &ToolCall, db: &Db) -> ToolResult {
+fn exec_register(call: &ToolCall, db: &Db, user_id: &str) -> ToolResult {
     match serde_json::from_str::<EntryDraft>(&call.function.arguments) {
         Ok(draft) => match validate_draft(&draft) {
             Ok(()) => {
@@ -195,7 +195,7 @@ fn exec_register(call: &ToolCall, db: &Db) -> ToolResult {
                     extras: draft.extras.unwrap_or_else(|| serde_json::json!({})),
                     created_at: now_iso(),
                 };
-                match db.upsert(&entry) {
+                match db.upsert(user_id, &entry) {
                     Ok(()) => ToolResult {
                         result_text: serde_json::json!({
                             "ok": true,
@@ -225,7 +225,7 @@ fn exec_register(call: &ToolCall, db: &Db) -> ToolResult {
 
 /// 执行 update_entry：先读出目标条目 → 合并传入字段 → 写回。
 /// 只更新传入的字段，未传的保持不变；目标不存在时明确告知模型。
-fn exec_update(call: &ToolCall, db: &Db) -> ToolResult {
+fn exec_update(call: &ToolCall, db: &Db, user_id: &str) -> ToolResult {
     let args: UpdateArgs = match serde_json::from_str(&call.function.arguments) {
         Ok(a) => a,
         Err(_) => {
@@ -235,7 +235,7 @@ fn exec_update(call: &ToolCall, db: &Db) -> ToolResult {
             }
         }
     };
-    let mut entry = match db.get(&args.id) {
+    let mut entry = match db.get(user_id, &args.id) {
         Ok(Some(e)) => e,
         Ok(None) => {
             return ToolResult {
@@ -279,7 +279,7 @@ fn exec_update(call: &ToolCall, db: &Db) -> ToolResult {
             entry: None,
         };
     }
-    match db.upsert(&entry) {
+    match db.upsert(user_id, &entry) {
         Ok(()) => ToolResult {
             result_text: serde_json::json!({
                 "ok": true,
@@ -297,7 +297,7 @@ fn exec_update(call: &ToolCall, db: &Db) -> ToolResult {
 }
 
 /// 执行 delete_entry：确认目标存在后删除，回复中携带条目标题便于模型引用
-fn exec_delete(call: &ToolCall, db: &Db) -> ToolResult {
+fn exec_delete(call: &ToolCall, db: &Db, user_id: &str) -> ToolResult {
     let id = match serde_json::from_str::<serde_json::Value>(&call.function.arguments) {
         Ok(v) => v
             .get("id")
@@ -311,7 +311,7 @@ fn exec_delete(call: &ToolCall, db: &Db) -> ToolResult {
             }
         }
     };
-    let title = match db.get(&id) {
+    let title = match db.get(user_id, &id) {
         Ok(Some(e)) => e.title,
         Ok(None) => {
             return ToolResult {
@@ -326,7 +326,7 @@ fn exec_delete(call: &ToolCall, db: &Db) -> ToolResult {
             }
         }
     };
-    match db.delete(&id) {
+    match db.delete(user_id, &id) {
         Ok(()) => ToolResult {
             result_text: serde_json::json!({
                 "ok": true,
@@ -343,11 +343,11 @@ fn exec_delete(call: &ToolCall, db: &Db) -> ToolResult {
 }
 
 /// 执行一次工具调用：按工具名分发到对应实现
-pub fn execute(call: &ToolCall, db: &Db) -> ToolResult {
+pub fn execute(call: &ToolCall, db: &Db, user_id: &str) -> ToolResult {
     match call.function.name.as_str() {
-        "register_entry" => exec_register(call, db),
-        "update_entry" => exec_update(call, db),
-        "delete_entry" => exec_delete(call, db),
+        "register_entry" => exec_register(call, db, user_id),
+        "update_entry" => exec_update(call, db, user_id),
+        "delete_entry" => exec_delete(call, db, user_id),
         // 未注册的工具名：告知模型，避免它反复调用
         other => ToolResult {
             result_text: format!("未知工具：{other}"),

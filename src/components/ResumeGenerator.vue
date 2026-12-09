@@ -11,7 +11,12 @@ import {
   readAttachmentDataUri,
   type BackendMode
 } from "../services/data";
-import { generateResume, loadAIConfig, polishEntries } from "../services/ai";
+import {
+  generateResume,
+  loadAIConfig,
+  polishEntries,
+  type ResumeLanguage
+} from "../services/ai";
 import {
   BUILTIN_TEMPLATES,
   loadCustomTemplates,
@@ -201,6 +206,8 @@ const groupedEntries = computed(() => {
 // ---------- 生成模式：AI 生成（模型写 HTML）/ 经典渲染（程序解析模板） ----------
 
 const genMode = ref<"ai" | "classic">("ai");
+/** AI 简历输出语言；经典渲染始终遵循 XML 模板原文。 */
+const outputLanguage = ref<ResumeLanguage>("zh");
 /** 用户给 AI 的附加需求 / 修改意见 */
 const instructions = ref("");
 /** 原始 AI 结果保留 __PHOTO__，便于下载时换成内嵌 data URI */
@@ -250,13 +257,21 @@ function currentReferenceFingerprint(): string {
     profile: profile.value ? { ...profile.value, photo: undefined } : null,
     entries: displayEntries.value,
     instructions: instructions.value.trim(),
+    language: outputLanguage.value,
     hasPhoto: Boolean(photoPreviewUrl.value)
   });
 }
 
 const hasReferenceCache = computed(() => Boolean(template.value.reference?.generatedHtml));
+const hasMatchingReferenceCache = computed(() => {
+  const reference = template.value.reference;
+  return Boolean(
+    reference?.generatedHtml &&
+      reference.generationFingerprint === currentReferenceFingerprint()
+  );
+});
 
-watch([selectedIds, selectedId], () => {
+watch([selectedIds, selectedId, outputLanguage], () => {
   aiStale.value = Boolean(aiHtml.value);
   if (!generating.value) updateGenerationProgress(0);
 });
@@ -315,6 +330,7 @@ async function onGenerate(): Promise<void> {
   }
   const activeTemplate = template.value;
   const reference = activeTemplate.reference;
+  const requestedLanguage = outputLanguage.value;
   generating.value = true;
   notice.value = "";
   updateGenerationProgress(0);
@@ -341,6 +357,7 @@ async function onGenerate(): Promise<void> {
       displayEntries.value,
       activeTemplate.xml,
       Boolean(photoPreviewUrl.value),
+      requestedLanguage,
       instructions.value,
       updateGenerationStage,
       reference
@@ -386,8 +403,8 @@ async function onGenerate(): Promise<void> {
     } else {
       flash(
         reference
-          ? "已生成并保存固定版式；相同内容再次生成时将直接复用"
-          : "AI 已生成简历，可直接下载 HTML 或 A4 PDF",
+          ? `已生成并保存${requestedLanguage === "en" ? "英文" : "中文"}固定版式；相同内容与语言再次生成时将直接复用`
+          : `${requestedLanguage === "en" ? "英文" : "中文"}简历已生成，可直接下载 HTML 或 A4 PDF`,
         "success"
       );
     }
@@ -437,8 +454,9 @@ onBeforeUnmount(() => {
 /** AI 输出若不是完整文档则补外壳，保证预览和两种导出一致。 */
 function ensureDocument(html: string): string {
   if (/<html[\s>]/i.test(html)) return html;
+  const language = outputLanguage.value === "en" ? "en-US" : "zh-CN";
   return `<!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="${language}">
 <head><meta charset="utf-8"/></head>
 <body style="margin:0;background:#fff;">${html}</body>
 </html>`;
@@ -471,7 +489,8 @@ async function buildExportDocument(): Promise<string> {
 }
 
 function exportBaseName(): string {
-  return `简历-${template.value.name}-${profile.value?.name || "未命名"}`;
+  const languageSuffix = genMode.value === "ai" && outputLanguage.value === "en" ? "-英文版" : "";
+  return `简历-${template.value.name}-${profile.value?.name || "未命名"}${languageSuffix}`;
 }
 
 async function downloadResume(): Promise<void> {
@@ -595,7 +614,7 @@ async function onTemplatePicked(event: Event): Promise<void> {
           </select>
           <p class="notice">{{ template.description }}</p>
           <p v-if="hasReferenceCache" class="notice">
-            已保存固定版式；档案与成果不变时直接复用，内容变化时只更新固定版式中的内容。
+            已保存固定版式；档案、成果和语言不变时直接复用，内容或语言变化时重新生成。
           </p>
           <p class="notice">
             内置模板支持经典渲染；DOCX、PDF、图片作为 AI 参考（需视觉模型，≤20MB，PDF 取前 3 页）；XML 上传保持兼容。
@@ -615,6 +634,21 @@ async function onTemplatePicked(event: Event): Promise<void> {
             />
           </div>
           <p v-if="templateImporting" class="notice" role="status">{{ templateImportStatus }}</p>
+        </div>
+
+        <div class="field">
+          <label for="resume-output-language">简历语言（AI 生成时生效）</label>
+          <select
+            id="resume-output-language"
+            v-model="outputLanguage"
+            :disabled="generating"
+          >
+            <option value="zh">中文</option>
+            <option value="en">English（英文版）</option>
+          </select>
+          <p v-if="outputLanguage === 'en'" class="notice">
+            AI 将用自然、专业的英文翻译并改写档案与成果；经典渲染仍使用 XML 模板原文。
+          </p>
         </div>
 
         <div class="field">
@@ -647,7 +681,7 @@ async function onTemplatePicked(event: Event): Promise<void> {
       <div class="resume-right">
         <div class="preview-head">
           <span class="notice">
-            {{ genMode === "ai" ? "AI 生成" : "经典渲染" }}{{ aiStale && genMode === "ai" ? "（内容已变化，请重新生成）" : "" }}
+            {{ genMode === "ai" ? `AI 生成 · ${outputLanguage === "en" ? "English" : "中文"}` : "经典渲染" }}{{ aiStale && genMode === "ai" ? "（内容或语言已变化，请重新生成）" : "" }}
           </span>
           <div class="attachment-actions">
             <!-- 生成模式切换：AI 直接写 HTML / 程序按模板渲染 -->
@@ -675,7 +709,7 @@ async function onTemplatePicked(event: Event): Promise<void> {
               :disabled="generating || mode === 'mock' || selectedEntries.length === 0"
               @click="onGenerate"
             >
-              {{ generating ? `生成中 ${generationProgressDisplay}%` : isReferenceTemplate && hasReferenceCache ? "应用固定版式" : aiHtml ? "重新生成" : "AI 生成简历" }}
+              {{ generating ? `生成中 ${generationProgressDisplay}%` : isReferenceTemplate && hasMatchingReferenceCache ? "应用固定版式" : aiHtml ? "重新生成" : outputLanguage === "en" ? "生成英文简历" : "AI 生成简历" }}
             </button>
             <template v-else>
               <button

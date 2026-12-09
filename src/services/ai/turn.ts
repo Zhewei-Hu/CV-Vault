@@ -1,8 +1,7 @@
 // 智能体调用入口：桌面走 Tauri 命令，网页 / 手机走 cv-vault-server 的
 // REST 接口。智能体回路（RAG 检索 → 工具调用 → 入库）完整运行在 Rust 侧，
 // 前端只负责把历史和档案传入、把结果渲染出来。
-import { invoke } from "@tauri-apps/api/core";
-import { backendMode, getAIConfigFile } from "../data";
+import { authorizedFetch, backendMode, getAIConfigFile, invokeWithAuth } from "../data";
 import type { Entry, Profile } from "../../types";
 import { profileToMap } from "../../types";
 import { mergeConfig, type AIConfig } from "./config";
@@ -31,10 +30,10 @@ export async function runAgentTurn(
   const config = await effectiveConfig(uiConfig);
   const mode = await backendMode();
   if (mode === "tauri") {
-    return invoke<AgentTurnResult>("ai_turn", { config, history, entries });
+    return invokeWithAuth<AgentTurnResult>("ai_turn", { config, history, entries });
   }
   if (mode === "server") {
-    const res = await fetch("/api/ai_turn", {
+    const res = await authorizedFetch("/api/ai_turn", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ config, history, entries })
@@ -59,9 +58,9 @@ export async function polishEntries(
   const mode = await backendMode();
   let items: PolishedItem[];
   if (mode === "tauri") {
-    items = await invoke<PolishedItem[]>("ai_polish", { config, entries });
+    items = await invokeWithAuth<PolishedItem[]>("ai_polish", { config, entries });
   } else if (mode === "server") {
-    const res = await fetch("/api/ai_polish", {
+    const res = await authorizedFetch("/api/ai_polish", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ config, entries })
@@ -80,6 +79,8 @@ export async function polishEntries(
 export interface GeneratedResume {
   html: string;
 }
+
+export type ResumeLanguage = "zh" | "en";
 
 export interface ResumeReferencePayload {
   pageImages: string[];
@@ -100,6 +101,7 @@ export async function generateResume(
   entries: Entry[],
   templateXml: string,
   hasPhoto: boolean,
+  language: ResumeLanguage = "zh",
   instructions?: string,
   onProgress?: (progress: number) => void,
   reference?: ResumeReferencePayload
@@ -113,12 +115,13 @@ export async function generateResume(
   const profileData = profileToMap({ ...profile, photo: undefined });
   let result: GeneratedResume;
   if (mode === "tauri") {
-    result = await invoke<GeneratedResume>("ai_generate_resume", {
+    result = await invokeWithAuth<GeneratedResume>("ai_generate_resume", {
       config,
       entries,
       profile: profileData,
       templateXml,
       hasPhoto,
+      language,
       instructions: instructions ?? null,
       referenceImages: reference?.pageImages ?? [],
       referenceText: reference?.text ?? null,
@@ -126,7 +129,7 @@ export async function generateResume(
       baseHtml: reference?.baseHtml ?? null
     });
   } else if (mode === "server") {
-    const res = await fetch("/api/ai_resume", {
+    const res = await authorizedFetch("/api/ai_resume", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -135,6 +138,7 @@ export async function generateResume(
         profile: profileData,
         templateXml,
         hasPhoto,
+        language,
         instructions: instructions ?? null,
         referenceImages: reference?.pageImages ?? [],
         referenceText: reference?.text ?? null,
@@ -177,10 +181,10 @@ export async function generateMaterials(
   const config = await effectiveConfig(uiConfig);
   const mode = await backendMode();
   if (mode === "tauri") {
-    return invoke<MaterialsResult>("ai_generate_materials", { config, noticeText });
+    return invokeWithAuth<MaterialsResult>("ai_generate_materials", { config, noticeText });
   }
   if (mode === "server") {
-    const res = await fetch("/api/ai_materials", {
+    const res = await authorizedFetch("/api/ai_materials", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ config, noticeText })

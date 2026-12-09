@@ -104,7 +104,7 @@ async function submit(): Promise<void> {
         <button class="auth-submit" type="submit" :disabled="pending">
           {{ pending ? "请稍候…" : mode === "login" ? "登录" : "注册并进入" }}
         </button>
-        <p class="privacy-note">账号保存在当前本机或你启动的私有服务中。当前版本为个人档案模式，不用于公网多人共享。</p>
+        <p class="privacy-note">每个账号拥有独立档案。账号与数据保存在当前本机或你启动的私有服务中，请勿将服务直接暴露到公网。</p>
       </form>
     </section>
   </main>
