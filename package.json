@@ -8,9 +8,16 @@
     "build": "vite build",
     "tauri": "tauri",
     "dev:desktop": "tauri dev",
-    "dev:server": "cd src-tauri && cargo run --bin cv-vault-server"
+    "dev:server": "cd src-tauri && cargo run --bin cv-vault-server",
+    "build:capacitor": "vite build --mode capacitor",
+    "cap:sync": "npm run build:capacitor && cap sync",
+    "cap:android": "npm run cap:sync && cap open android",
+    "cap:ios": "npm run cap:sync && cap open ios"
   },
   "dependencies": {
+    "@capacitor/core": "^7.6.11",
+    "@capacitor/filesystem": "^7.1.9",
+    "@capacitor/share": "^7.0.4",
     "@tauri-apps/api": "^2",
     "html2canvas": "^1.4.1",
     "jspdf": "^4.2.1",
@@ -19,6 +26,9 @@
     "vue": "^3.5.13"
   },
   "devDependencies": {
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/cli": "^7.6.11",
+    "@capacitor/ios": "^7.6.11",
     "@tauri-apps/cli": "^2",
     "@vitejs/plugin-vue": "^5.2.1",
     "typescript": "~5.7.2",

@@ -10,7 +10,7 @@
 
 use axum::{
     extract::{DefaultBodyLimit, Path, Query, State},
-    http::{header, HeaderMap, StatusCode, Uri},
+    http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri},
     response::{IntoResponse, Response},
     routing::{delete, get, post},
     Json, Router,
@@ -600,6 +600,27 @@ async fn main() {
 
     let state = Arc::new(AppState { db, dist });
 
+    // Capacitor 的本地 WebView 来源与浏览器同源访问分离处理。
+    // 额外生产域名可用逗号分隔的 CVVAULT_CORS_ORIGINS 注入。
+    let mut allowed_origins = vec![
+        "capacitor://localhost".parse::<HeaderValue>().unwrap(),
+        "ionic://localhost".parse::<HeaderValue>().unwrap(),
+        "http://localhost".parse::<HeaderValue>().unwrap(),
+        "https://localhost".parse::<HeaderValue>().unwrap(),
+        "http://localhost:1420".parse::<HeaderValue>().unwrap(),
+        "http://127.0.0.1:1420".parse::<HeaderValue>().unwrap(),
+        "http://47.114.43.238".parse::<HeaderValue>().unwrap(),
+    ];
+    if let Ok(extra) = std::env::var("CVVAULT_CORS_ORIGINS") {
+        for origin in extra.split(',').map(str::trim).filter(|value| !value.is_empty()) {
+            allowed_origins.push(origin.parse::<HeaderValue>().expect("无效的 CORS Origin"));
+        }
+    }
+    let cors = CorsLayer::new()
+        .allow_origin(allowed_origins)
+        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE, Method::OPTIONS])
+        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE, header::ACCEPT]);
+
     let app = Router::new()
         .route("/api/health", get(health))
         .route("/api/auth/register", post(register))
@@ -625,8 +646,7 @@ async fn main() {
         .fallback(static_handler)
         // 含多份附件的备份仍走 JSON；与前端 128MB 导入上限保持一致。
         .layer(DefaultBodyLimit::max(128 * 1024 * 1024))
-        // 手机直连（不经过 vite 代理）时需要 CORS 放开
-        .layer(CorsLayer::permissive())
+        .layer(cors)
         .with_state(state);
 
     let listener = tokio::net::TcpListener::bind(BIND_ADDR)

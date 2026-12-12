@@ -11,6 +11,7 @@ import { EMPTY_PROFILE, newEntryId, profileFromMap, profileToMap } from "../type
 import type { AIConfigFile } from "./ai/config";
 import { mockCurrentUser, mockLogin, mockLogout, mockRegister } from "./mockAuth";
 import { accountStorageKey, activateAccount, clearActiveAccount } from "./accountScope";
+import { API_BASE_URL, apiUrl, fetchWithTimeout, isNativeApp } from "./api";
 
 /** 是否运行在 Tauri 桌面环境（Webview 会注入 __TAURI_INTERNALS__） */
 const inTauri =
@@ -29,10 +30,25 @@ let cachedMode: BackendMode | null = null;
 export async function backendMode(): Promise<BackendMode> {
   if (inTauri) return "tauri";
   if (cachedMode) return cachedMode;
+  if (isNativeApp && !API_BASE_URL) {
+    throw new Error("原生 App 未配置 VITE_API_BASE_URL，请使用 npm run build:capacitor 重新构建");
+  }
   try {
-    const res = await fetch("/api/health", { signal: AbortSignal.timeout(1500) });
-    cachedMode = res.ok ? "server" : "mock";
-  } catch {
+    const res = await fetchWithTimeout("/api/health");
+    const body = (await res.text()).trim();
+    if (res.ok && body === "ok") cachedMode = "server";
+    else if (isNativeApp) {
+      throw new Error(
+        `服务器健康检查异常（HTTP ${res.status}）：${body.slice(0, 80) || "空响应"}`
+      );
+    } else cachedMode = "mock";
+  } catch (error) {
+    if (isNativeApp) {
+      console.error("CV Vault 健康检查失败", apiUrl("/api/health"), error);
+      throw new Error(
+        `无法连接履历保险库服务器（${apiUrl("/api/health")}）：${error instanceof Error ? error.message : String(error)}`
+      );
+    }
     cachedMode = "mock";
   }
   return cachedMode;
@@ -43,7 +59,8 @@ export async function authorizedFetch(input: RequestInfo | URL, init: RequestIni
   const headers = new Headers(init.headers);
   const token = loadAuthToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
-  return fetch(input, { ...init, headers });
+  const resolvedInput = typeof input === "string" ? apiUrl(input) : input;
+  return fetch(resolvedInput, { ...init, headers });
 }
 
 /** 服务端模式下的统一请求封装：非 2xx 抛出后端错误文本 */

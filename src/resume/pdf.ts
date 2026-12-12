@@ -240,7 +240,7 @@ export async function exportResumePdf(filename: string, html: string): Promise<v
       }
     }
 
-    downloadBlob(filename, pdf.output("blob"));
+    await downloadBlob(filename, pdf.output("blob"));
   } finally {
     iframe.remove();
   }

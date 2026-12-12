@@ -496,7 +496,7 @@ function exportBaseName(): string {
 async function downloadResume(): Promise<void> {
   try {
     const document = await buildExportDocument();
-    downloadText(`${exportBaseName()}.html`, document, "text/html;charset=utf-8");
+    await downloadText(`${exportBaseName()}.html`, document, "text/html;charset=utf-8");
     flash("下载成功：HTML 简历已导出，照片已内嵌", "success");
   } catch (error) {
     flash(`HTML 导出失败：${error instanceof Error ? error.message : String(error)}`, "error");
@@ -520,15 +520,19 @@ async function downloadResumePdf(): Promise<void> {
 }
 
 /** 下载当前 XML 或用户上传的原始参考文件。 */
-function downloadTemplate(): void {
-  const reference = template.value.reference;
-  if (reference) {
-    downloadBlob(reference.fileName, dataUriToBlob(reference.originalDataUri));
-    flash("下载成功：参考模板原文件已导出", "success");
-    return;
+async function downloadTemplate(): Promise<void> {
+  try {
+    const reference = template.value.reference;
+    if (reference) {
+      await downloadBlob(reference.fileName, dataUriToBlob(reference.originalDataUri));
+      flash("下载成功：参考模板原文件已导出", "success");
+      return;
+    }
+    await downloadText(`模板-${template.value.name}.xml`, template.value.xml, "application/xml");
+    flash("模板已下载，可修改后重新上传");
+  } catch (error) {
+    flash(`模板导出失败：${error instanceof Error ? error.message : String(error)}`, "error");
   }
-  downloadText(`模板-${template.value.name}.xml`, template.value.xml, "application/xml");
-  flash("模板已下载，可修改后重新上传");
 }
 
 // ---------- 上传用户模板：XML 兼容经典渲染；DOCX / PDF / 图片作为 AI 参考 ----------
