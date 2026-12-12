@@ -88,7 +88,26 @@ src-tauri/src/agent/
 
 `web_search` 仅用于智谱接口；PPIO 等兼容服务必须关闭。上传文档只作为模型输入，不被自动视为已保存证明。
 
-## 7. 修改检查清单
+## 7. 视觉参考模板
+
+DOCX、PDF、PNG、JPG、WebP 上传后作为 AI 参考模板：前端将文件转换为最多 3 张页面图、可选文字和版式说明，后端按 OpenAI 兼容视觉消息发送给模型。
+
+因此：
+
+- 当前模型必须支持图片理解（vision / multimodal）；
+- `vision not support` 表示配置的是纯文本模型，不是 PDF 损坏或网络问题；
+- 解决方法是在设置中换成服务商支持的视觉模型，或改用 XML/经典渲染；
+- 参考文件中的人物和经历不能作为当前简历的数据来源；
+- 参考文件最多 20MB，PDF 最多分析前 3 页；
+- 服务端必须把 `.mjs` 返回为 `text/javascript`，否则 PDF.js Worker 无法加载。
+
+## 8. 云端与原生 App
+
+Web 和 App 都调用同一个 Rust Agent。Capacitor 通过 `VITE_API_BASE_URL` 连接服务端，桌面通过 Tauri `invoke`，网页通过同源 `/api`。登录 token 决定账号上下文，Agent 不接收前端直接指定的账号 ID。
+
+原生构建必须使用 `npm run build:capacitor` 或 `npm run cap:sync`，避免普通 Web 构建覆盖原生 API 配置。CORS 默认允许常见 Capacitor 来源，额外域名通过 `CVVAULT_CORS_ORIGINS` 注入。
+
+## 9. 修改检查清单
 
 1. 先明确属于提示词、工具、数据模型、文件解析还是 UI，不跨层堆逻辑。
 2. 新工具同时更新 Schema、执行器、类型与测试。
