@@ -8,6 +8,7 @@ src-tauri/target/
 .env
 .env.*
 !.env.example
+!.env.capacitor
 *.local
 **/ai.config.json
 *.ai.config.json
@@ -16,6 +17,7 @@ src-tauri/target/
 data/
 src-tauri/data/
 release/**/data/
+release/CV-Vault-Android/
 *.db
 *.db-shm
 *.db-wal

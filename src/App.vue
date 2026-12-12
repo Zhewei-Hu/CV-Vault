@@ -45,6 +45,12 @@ const profileOnboarding = ref(false);
 // 登录状态：authChecked 防止启动时登录页与工作区闪烁切换
 const authChecked = ref(false);
 const currentUser = ref<AuthUser | null>(null);
+const lastSyncAt = ref("");
+const syncing = ref(false);
+
+function markSynced(): void {
+  lastSyncAt.value = new Date().toISOString();
+}
 
 /** 后端模式徽标：桌面 / 服务端（网页·手机）/ 浏览器降级 */
 const mode = ref<BackendMode>("mock");
@@ -77,6 +83,32 @@ async function openWorkspace(): Promise<void> {
   // 用预填前的状态决定引导，避免账号姓名让系统误判为已完善资料
   tab.value = needsOnboarding ? "profile" : "home";
   await refresh();
+  markSynced();
+}
+
+/** Web 与 App 共用服务器账号：按服务器 user.id + token 拉取同一份档案。 */
+async function onSync(): Promise<void> {
+  if (syncing.value) return;
+  const token = loadAuthToken();
+  if (!token) {
+    notice.value = "请先登录后再同步";
+    return;
+  }
+  syncing.value = true;
+  try {
+    const user = await currentAccount(token);
+    if (!user) throw new Error("登录已失效，请重新登录");
+    currentUser.value = user;
+    const [latestEntries, latestProfile] = await Promise.all([listEntries(), loadProfile()]);
+    entries.value = latestEntries;
+    profile.value = latestProfile;
+    markSynced();
+    notice.value = `已通过账号 ${user.id.slice(0, 8)}… 同步 ${latestEntries.length} 条成果`;
+  } catch (error) {
+    notice.value = `同步失败：${error instanceof Error ? error.message : String(error)}`;
+  } finally {
+    syncing.value = false;
+  }
 }
 
 async function onAuthenticated(session: AuthSession): Promise<void> {
@@ -98,6 +130,7 @@ async function onLogout(): Promise<void> {
     profileOnboarding.value = false;
     entries.value = [];
     editing.value = null;
+    lastSyncAt.value = "";
     tab.value = "home";
   }
 }
@@ -107,6 +140,7 @@ function onProfileSaved(p: Profile): void {
   profile.value = p;
   profileOnboarding.value = false;
   notice.value = "个人信息已保存";
+  markSynced();
   tab.value = "home";
 }
 
@@ -121,7 +155,13 @@ async function onSubmit(entry: Entry): Promise<void> {
     notice.value = "已录入一条成果";
   }
   await refresh();
+  markSynced();
   tab.value = "timeline";
+}
+
+function onAISaved(count: number): void {
+  notice.value = `AI 助手已更新 ${count} 条成果`;
+  void refresh().then(markSynced);
 }
 
 function onEdit(entry: Entry): void {
@@ -137,6 +177,7 @@ function onCancelEdit(): void {
 async function onRemove(id: string): Promise<void> {
   await deleteEntry(id);
   await refresh();
+  markSynced();
   notice.value = "已删除";
 }
 
@@ -145,7 +186,7 @@ async function onRemove(id: string): Promise<void> {
 /** 导出：生成 JSON 字符串后以文件下载的方式交给用户 */
 async function onExport(): Promise<void> {
   const json = await exportBackup();
-  downloadText(
+  await downloadText(
     `cv-vault-backup-${new Date().toISOString().slice(0, 10)}.json`,
     json,
     "application/json;charset=utf-8"
@@ -324,10 +365,16 @@ onMounted(async () => {
           />
           <AIChat
             v-else-if="tab === 'ai'"
-            @saved="(n) => { notice = `AI 助手已更新 ${n} 条成果`; refresh(); }"
+            @saved="onAISaved"
             @open-settings="tab = 'settings'"
           />
-          <SettingsPage v-else-if="tab === 'settings'" />
+          <SettingsPage
+            v-else-if="tab === 'settings'"
+            :account-id="currentUser.id"
+            :last-sync-at="lastSyncAt"
+            :syncing="syncing"
+            @sync="onSync"
+          />
           <!-- 材料页仅隐藏不销毁：切走后输入、结果和正在生成的任务都会保留。 -->
           <MaterialsPage
             v-if="profile && !profileOnboarding"

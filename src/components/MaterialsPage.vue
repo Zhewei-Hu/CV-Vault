@@ -103,12 +103,12 @@ async function onGenerate(): Promise<void> {
   }
 }
 
-function downloadPackage(): void {
+async function downloadPackage(): Promise<void> {
   if (!result.value) return;
   try {
-    downloadBytes(result.value.packageName, result.value.packageData, "application/zip");
+    await downloadBytes(result.value.packageName, result.value.packageData, "application/zip");
     noticeKind.value = "success";
-    notice.value = "操作成功：支撑材料 ZIP 已开始下载，内含证明材料、申请书和缺项清单";
+    notice.value = "操作成功：材料 ZIP 已开始下载或已打开系统分享";
   } catch (e) {
     noticeKind.value = "error";
     notice.value = `下载失败：${e instanceof Error ? e.message : String(e)}`;

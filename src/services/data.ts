@@ -11,6 +11,7 @@ import { EMPTY_PROFILE, newEntryId, profileFromMap, profileToMap } from "../type
 import type { AIConfigFile } from "./ai/config";
 import { mockCurrentUser, mockLogin, mockLogout, mockRegister } from "./mockAuth";
 import { accountStorageKey, activateAccount, clearActiveAccount } from "./accountScope";
+import { apiUrl, isNativeApp } from "./api";
 
 /** 是否运行在 Tauri 桌面环境（Webview 会注入 __TAURI_INTERNALS__） */
 const inTauri =
@@ -30,9 +31,16 @@ export async function backendMode(): Promise<BackendMode> {
   if (inTauri) return "tauri";
   if (cachedMode) return cachedMode;
   try {
-    const res = await fetch("/api/health", { signal: AbortSignal.timeout(1500) });
-    cachedMode = res.ok ? "server" : "mock";
-  } catch {
+    const res = await fetch(apiUrl("/api/health"), { signal: AbortSignal.timeout(4000) });
+    if (res.ok) cachedMode = "server";
+    else if (isNativeApp) throw new Error(`服务器健康检查失败（${res.status}）`);
+    else cachedMode = "mock";
+  } catch (error) {
+    if (isNativeApp) {
+      throw new Error(
+        `无法连接履历保险库服务器，请检查网络和服务地址：${error instanceof Error ? error.message : String(error)}`
+      );
+    }
     cachedMode = "mock";
   }
   return cachedMode;
@@ -43,7 +51,8 @@ export async function authorizedFetch(input: RequestInfo | URL, init: RequestIni
   const headers = new Headers(init.headers);
   const token = loadAuthToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
-  return fetch(input, { ...init, headers });
+  const resolvedInput = typeof input === "string" ? apiUrl(input) : input;
+  return fetch(resolvedInput, { ...init, headers });
 }
 
 /** 服务端模式下的统一请求封装：非 2xx 抛出后端错误文本 */
