@@ -15,7 +15,7 @@ pub mod importer;
 pub mod rag;
 pub mod timeutil;
 use agent::{AIConfig, AgentTurnResult, ChatMessage};
-use auth::{AuthSession, AuthUser, LoginInput, RegisterInput};
+use auth::{AuthSession, AuthUser, LoginInput, ManagedUser, RegisterInput};
 use config::AIConfigFile;
 use db::{Db, Entry};
 
@@ -57,6 +57,28 @@ fn logout_user(state: tauri::State<'_, Db>, token: String) -> Result<(), String>
 #[tauri::command]
 fn current_user(state: tauri::State<'_, Db>, token: String) -> Result<Option<AuthUser>, String> {
     auth::current_user(&state, &token)
+}
+
+/// 管理员读取账号元数据；普通用户无法通过桌面命令绕过权限检查。
+#[tauri::command]
+fn admin_list_users(
+    state: tauri::State<'_, Db>,
+    token: String,
+) -> Result<Vec<ManagedUser>, String> {
+    let admin = auth::require_user(&state, &token)?;
+    auth::list_users(&state, &admin)
+}
+
+/// 管理员启用 / 禁用账号；禁用时后端同时吊销目标账号的全部会话。
+#[tauri::command]
+fn set_user_disabled(
+    state: tauri::State<'_, Db>,
+    token: String,
+    user_id: String,
+    disabled: bool,
+) -> Result<(), String> {
+    let admin = auth::require_user(&state, &token)?;
+    auth::set_user_disabled(&state, &admin, &user_id, disabled)
 }
 
 /// 读取当前账号 AI 配置，不存在时可使用部署级公共兜底。
@@ -327,6 +349,8 @@ pub fn run() {
             login_user,
             logout_user,
             current_user,
+            admin_list_users,
+            set_user_disabled,
             list_entries,
             create_entry,
             update_entry,

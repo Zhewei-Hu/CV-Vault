@@ -4,6 +4,7 @@ const props = withDefaults(
   defineProps<{
     name:
       | "profile"
+      | "users"
       | "home"
       | "timeline"
       | "form"
@@ -37,6 +38,10 @@ const props = withDefaults(
     <template v-if="name === 'profile'">
       <circle cx="12" cy="8" r="3.25" />
       <path d="M5.25 20c.65-4.1 3.1-6.15 6.75-6.15s6.1 2.05 6.75 6.15" />
+    </template>
+    <template v-else-if="name === 'users'">
+      <circle cx="9" cy="8" r="3" />
+      <path d="M3.5 19c.55-3.75 2.55-5.75 5.5-5.75s4.95 2 5.5 5.75M15 5.5a3 3 0 0 1 0 5.75M16 13.5c2.65.35 4.1 2.15 4.5 5" />
     </template>
     <template v-else-if="name === 'home'">
       <path d="m3.5 11.5 8.5-7 8.5 7" />

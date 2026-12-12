@@ -78,13 +78,15 @@ skills(user_id TEXT, name TEXT, description TEXT, prompt TEXT, enabled INTEGER,
        PRIMARY KEY (user_id, name))
 attachments(path TEXT PRIMARY KEY, user_id TEXT, created_at TEXT)
 users(id TEXT PRIMARY KEY, name TEXT, email TEXT UNIQUE,
-      password_salt TEXT, password_hash TEXT, created_at TEXT)
+      password_salt TEXT, password_hash TEXT, created_at TEXT, disabled_at TEXT)
 sessions(token TEXT PRIMARY KEY, user_id TEXT, created_at TEXT)
 ```
 
 类别固定为 `course / competition / research / project / volunteer / certificate / internship`。学业只保留一条汇总，`weightedScore / gpa / ranking / strengths` 等不确定字段放 `extras`。
 
 所有个人表查询都必须带 `user_id`，该值只能由后端通过会话 token 解析。复合主键保证不同账号即使从同一备份恢复相同条目 id，也不会互相覆盖。旧版共享数据在启动时迁移：归属最早注册账号；无账号旧库由首个注册账号认领。
+
+管理员由进程环境变量 `CVVAULT_ADMIN_EMAILS` 按邮箱实时计算，不由客户端提交，也不保存默认密码。旧数据库启动时自动补充 `users.disabled_at`。禁用账号时，后端在同一事务中写入状态并删除其全部会话；登录与 token 校验都会拒绝已禁用账号。用户管理只返回账号元数据，不开放跨账号成果、附件、个人信息或 AI 配置读取。
 
 新附件保存在 `attachments/<user_id>/`，`attachments` 表记录路径归属；旧附件路径也会补录归属。桌面和网页都通过鉴权后的附件命令 / 接口读取，不能凭其他账号的路径访问。AI 配置保存于 `users/<user_id>/ai.config.json`。真实成果数据库首次为空，RAG 知识种子不属于个人档案。
 
@@ -121,6 +123,8 @@ AI 内置通道：模板 XML + 个人信息 + 选中成果 + 用户意见 → �
 | --- | --- |
 | `GET /api/health` | 后端模式探测 |
 | `POST /api/auth/register|login|logout|me` | 本地账号与会话 |
+| `GET /api/admin/users` | 管理员查询账号元数据 |
+| `PUT /api/admin/users/{id}` | 管理员启用 / 禁用账号 |
 | `GET/POST /api/entries` | 查询 / upsert |
 | `PUT/DELETE /api/entries/{id}` | 更新 / 删除 |
 | `GET/POST /api/backup` | 导出 / 覆盖导入完整备份 |

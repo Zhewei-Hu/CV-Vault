@@ -12,11 +12,11 @@ use axum::{
     extract::{DefaultBodyLimit, Path, Query, State},
     http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri},
     response::{IntoResponse, Response},
-    routing::{delete, get, post},
+    routing::{delete, get, post, put},
     Json, Router,
 };
 use cv_vault::agent::{AIConfig, AgentTurnResult, ChatMessage};
-use cv_vault::auth::{AuthSession, AuthUser, LoginInput, RegisterInput, TokenInput};
+use cv_vault::auth::{AuthSession, AuthUser, LoginInput, ManagedUser, RegisterInput, TokenInput};
 use cv_vault::backup::ImportSummary;
 use cv_vault::config::AIConfigFile;
 use cv_vault::db::{Db, Entry, Skill};
@@ -110,6 +110,37 @@ async fn current_user(
     cv_vault::auth::current_user(&state.db, &input.token)
         .map(Json)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))
+}
+
+#[derive(Deserialize)]
+struct AdminStatusInput {
+    disabled: bool,
+}
+
+/// 管理员读取账号元数据，不返回密码哈希或任何个人档案内容。
+async fn admin_list_users(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<ManagedUser>>, (StatusCode, String)> {
+    let admin = authenticated_user(&state, &headers)?;
+    cv_vault::auth::ensure_admin(&admin).map_err(|e| (StatusCode::FORBIDDEN, e))?;
+    cv_vault::auth::list_users(&state.db, &admin)
+        .map(Json)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))
+}
+
+/// 管理员启用 / 禁用账号；禁用后目标账号的既有 token 立即失效。
+async fn set_user_disabled(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(user_id): Path<String>,
+    Json(input): Json<AdminStatusInput>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    let admin = authenticated_user(&state, &headers)?;
+    cv_vault::auth::ensure_admin(&admin).map_err(|e| (StatusCode::FORBIDDEN, e))?;
+    cv_vault::auth::set_user_disabled(&state.db, &admin, &user_id, input.disabled)
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    Ok(StatusCode::OK)
 }
 
 /// 读取 AI 接口配置文件（与桌面命令同一实现），不存在返回 null
@@ -547,6 +578,8 @@ fn mime_of(path: &std::path::Path) -> &'static str {
     match path.extension().and_then(|e| e.to_str()) {
         Some("html") => "text/html; charset=utf-8",
         Some("js") => "text/javascript; charset=utf-8",
+        // PDF.js worker 等 Vite 产物可能使用 .mjs；模块脚本必须返回 JavaScript MIME。
+        Some("mjs") => "text/javascript; charset=utf-8",
         Some("css") => "text/css; charset=utf-8",
         Some("svg") => "image/svg+xml",
         Some("png") => "image/png",
@@ -612,13 +645,23 @@ async fn main() {
         "http://47.114.43.238".parse::<HeaderValue>().unwrap(),
     ];
     if let Ok(extra) = std::env::var("CVVAULT_CORS_ORIGINS") {
-        for origin in extra.split(',').map(str::trim).filter(|value| !value.is_empty()) {
+        for origin in extra
+            .split(',')
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
             allowed_origins.push(origin.parse::<HeaderValue>().expect("无效的 CORS Origin"));
         }
     }
     let cors = CorsLayer::new()
         .allow_origin(allowed_origins)
-        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE, Method::OPTIONS])
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::DELETE,
+            Method::OPTIONS,
+        ])
         .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE, header::ACCEPT]);
 
     let app = Router::new()
@@ -627,6 +670,8 @@ async fn main() {
         .route("/api/auth/login", post(login))
         .route("/api/auth/logout", post(logout))
         .route("/api/auth/me", post(current_user))
+        .route("/api/admin/users", get(admin_list_users))
+        .route("/api/admin/users/{id}", put(set_user_disabled))
         .route("/api/ai_config", get(get_ai_config).put(save_ai_config))
         .route("/api/entries", get(list_entries).post(upsert_entry))
         .route("/api/entries/{id}", delete(delete_entry).put(upsert_entry))
@@ -649,10 +694,26 @@ async fn main() {
         .layer(cors)
         .with_state(state);
 
-    let listener = tokio::net::TcpListener::bind(BIND_ADDR)
+    // 默认仍使用 1421；隔离测试或端口冲突时可用 CVVAULT_BIND_ADDR 覆盖。
+    let bind_addr = std::env::var("CVVAULT_BIND_ADDR").unwrap_or_else(|_| BIND_ADDR.to_string());
+    let listener = tokio::net::TcpListener::bind(&bind_addr)
         .await
         .expect("端口被占用或无法绑定");
-    println!("履历保险库服务端已启动：http://{BIND_ADDR}");
-    println!("网页端 / 手机端访问 http://<本机IP>:1421 即可使用完整功能");
+    println!("履历保险库服务端已启动：http://{bind_addr}");
+    println!("网页端 / 手机端请使用本机 IP 与对应端口访问完整功能");
     axum::serve(listener, app).await.expect("服务端运行失败");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::mime_of;
+    use std::path::Path;
+
+    #[test]
+    fn serves_pdfjs_mjs_worker_as_javascript() {
+        assert_eq!(
+            mime_of(Path::new("pdf.worker.min.mjs")),
+            "text/javascript; charset=utf-8"
+        );
+    }
 }

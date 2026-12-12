@@ -26,6 +26,20 @@
 
 旧版本升级时，原有共享成果、个人信息、附件、Skill 和 AI 配置会归属最早注册的账号；旧库还没有账号时，由首个注册账号认领。其他账号从空档案开始。
 
+### 管理员与用户管理（可选）
+
+管理员账号不内置默认密码。先在服务端或桌面进程启动前设置 `CVVAULT_ADMIN_EMAILS`，再使用该邮箱正常注册或登录：
+
+```text
+CVVAULT_ADMIN_EMAILS=admin@example.com,owner@example.com
+```
+
+多个邮箱用英文逗号分隔，匹配时不区分大小写。Linux 可用 `export CVVAULT_ADMIN_EMAILS=...`，Windows PowerShell 可用 `$env:CVVAULT_ADMIN_EMAILS="admin@example.com"`。修改进程环境变量后需重启应用或服务端。
+
+匹配邮箱的账号登录后会显示「系统管理 → 用户管理」。管理员可以查看姓名、邮箱、注册时间和账号状态，以及启用 / 禁用普通账号。禁用会立即吊销该账号的会话，但不会删除个人成果、附件或 AI 配置；重新启用后需重新登录。管理员不能通过管理页禁用自己或其他管理员。
+
+普通用户无法调用管理接口。纯浏览器 localStorage 预览不模拟管理员功能。
+
 ## 3. AI 配置
 
 进入「设置」，直接填写：
@@ -111,6 +125,8 @@ npm run dev:server
 | --- | --- | --- |
 | `CVVAULT_DATA_DIR` | 服务端数据库、附件和 AI 配置目录 | 服务端工作目录 `data/` |
 | `CVVAULT_DIST` | 服务端静态页面目录 | 服务端工作目录 `dist/` |
+| `CVVAULT_BIND_ADDR` | 服务端监听地址，隔离测试或端口冲突时使用 | `0.0.0.0:1421` |
+| `CVVAULT_ADMIN_EMAILS` | 管理员邮箱，多个用英文逗号分隔 | 空；不启用管理员 |
 | `CVVAULT_AI_CONFIG` | 指定部署级公共兜底 AI 配置完整路径 | 无；优先读取各账号独立配置 |
 
 测试时请把 `CVVAULT_DATA_DIR` 指向独立临时目录。

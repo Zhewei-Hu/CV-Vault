@@ -112,6 +112,14 @@ export interface AuthUser {
   id: string;
   name: string;
   email: string;
+  /** 由后端按 CVVAULT_ADMIN_EMAILS 计算，前端不能自行声明 */
+  isAdmin: boolean;
+}
+
+/** 管理员可见的账号元数据，不含个人档案、附件或 AI 密钥 */
+export interface ManagedUser extends AuthUser {
+  createdAt: string;
+  disabledAt: string | null;
 }
 
 /** 登录 / 注册成功后的会话；token 存 localStorage 用于重启恢复 */

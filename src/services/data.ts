@@ -6,7 +6,7 @@
 //   数据存服务端的 SQLite，AI 智能体也在服务端运行；
 // - 纯浏览器降级：localStorage mock，仅用于界面预览（无 AI 能力）。
 import { invoke } from "@tauri-apps/api/core";
-import type { AuthSession, AuthUser, Entry, Profile, Skill } from "../types";
+import type { AuthSession, AuthUser, Entry, ManagedUser, Profile, Skill } from "../types";
 import { EMPTY_PROFILE, newEntryId, profileFromMap, profileToMap } from "../types";
 import type { AIConfigFile } from "./ai/config";
 import { mockCurrentUser, mockLogin, mockLogout, mockRegister } from "./mockAuth";
@@ -145,6 +145,30 @@ export async function currentAccount(token: string): Promise<AuthUser | null> {
   } else user = mockCurrentUser(token);
   if (user) activateAccount(user.id);
   return user;
+}
+
+/** 管理员读取账号元数据；浏览器预览不提供管理员权限。 */
+export async function listManagedUsers(): Promise<ManagedUser[]> {
+  if (inTauri) return invokeWithAuth<ManagedUser[]>("admin_list_users");
+  if ((await backendMode()) === "server") return request<ManagedUser[]>("/admin/users");
+  throw new Error("用户管理需要桌面模式或服务端模式，并配置管理员邮箱");
+}
+
+/** 管理员启用 / 禁用账号；禁用后目标账号需要重新登录。 */
+export async function setManagedUserDisabled(userId: string, disabled: boolean): Promise<void> {
+  if (inTauri) {
+    await invokeWithAuth("set_user_disabled", { userId, disabled });
+    return;
+  }
+  if ((await backendMode()) === "server") {
+    await request(`/admin/users/${encodeURIComponent(userId)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ disabled })
+    });
+    return;
+  }
+  throw new Error("用户管理需要桌面模式或服务端模式，并配置管理员邮箱");
 }
 
 /** 浏览器降级存储的 localStorage key */

@@ -28,11 +28,21 @@ import ProfileForm from "./components/ProfileForm.vue";
 import Dashboard from "./components/Dashboard.vue";
 import MaterialsPage from "./components/MaterialsPage.vue";
 import SettingsPage from "./components/SettingsPage.vue";
+import AdminUsersPage from "./components/AdminUsersPage.vue";
 import { downloadText } from "./utils/download";
 import AppIcon from "./components/ui/AppIcon.vue";
 import { API_BASE_URL } from "./services/api";
 
-type Tab = "profile" | "home" | "timeline" | "form" | "ai" | "resume" | "materials" | "settings";
+type Tab =
+  | "profile"
+  | "home"
+  | "timeline"
+  | "form"
+  | "ai"
+  | "resume"
+  | "materials"
+  | "settings"
+  | "admin";
 
 // 界面状态
 const tab = ref<Tab>("home");
@@ -290,7 +300,7 @@ onMounted(initializeApp);
       <div class="header-actions">
         <span class="account-label" :title="currentUser.email">
           <span class="account-dot" aria-hidden="true"></span>
-          {{ currentUser.name }}
+          {{ currentUser.isAdmin ? "管理员 · " : "" }}{{ currentUser.name }}
         </span>
         <button class="secondary" title="导入备份" @click="onImportClick">
           <AppIcon name="import" :size="17" />
@@ -322,6 +332,13 @@ onMounted(initializeApp);
             <span class="nav-icon"><AppIcon name="profile" /></span>
             <span>个人信息</span>
           </button>
+          <template v-if="currentUser.isAdmin">
+            <span class="nav-section-label nav-section-spaced">系统管理</span>
+            <button :class="{ active: tab === 'admin' }" @click="tab = 'admin'">
+              <span class="nav-icon"><AppIcon name="users" /></span>
+              <span>用户管理</span>
+            </button>
+          </template>
           <template v-if="profile && !profileOnboarding">
             <span class="nav-section-label nav-section-spaced">成果与创作</span>
             <button :class="{ active: tab === 'home' }" @click="tab = 'home'">
@@ -371,6 +388,10 @@ onMounted(initializeApp);
             v-if="tab === 'profile'"
             :onboarding="profileOnboarding"
             @saved="onProfileSaved"
+          />
+          <AdminUsersPage
+            v-else-if="tab === 'admin'"
+            :current-user-id="currentUser.id"
           />
           <div v-else-if="tab === 'home'" class="dashboard-wrap">
             <Dashboard :entries="entries" :profile="profile" @navigate="(t) => (tab = t)" />

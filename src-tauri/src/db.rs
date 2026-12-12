@@ -208,7 +208,7 @@ fn table_exists(conn: &Connection, table: &str) -> Result<bool, String> {
     .map_err(|e| format!("检查数据表 {table} 失败: {e}"))
 }
 
-fn has_column(conn: &Connection, table: &str, column: &str) -> Result<bool, String> {
+pub(crate) fn has_column(conn: &Connection, table: &str, column: &str) -> Result<bool, String> {
     let mut stmt = conn
         .prepare(&format!("PRAGMA table_info({table})"))
         .map_err(|e| e.to_string())?;
@@ -357,6 +357,15 @@ impl Db {
     ) -> Result<T, String> {
         let conn = self.conn.lock().map_err(|_| "数据库锁不可用".to_string())?;
         f(&conn)
+    }
+
+    /// 需要事务的账号管理等操作使用可变连接，仍与其他数据库操作共用同一把锁。
+    pub(crate) fn with_conn_mut<T>(
+        &self,
+        f: impl FnOnce(&mut Connection) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let mut conn = self.conn.lock().map_err(|_| "数据库锁不可用".to_string())?;
+        f(&mut conn)
     }
 
     /// 当前账号的全部条目，按开始时间倒序（时间线视图）。

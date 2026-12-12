@@ -45,11 +45,13 @@ function validate(name: string, password: string): void {
 }
 
 function createSession(user: AuthUser): AuthSession {
+  // 纯浏览器预览没有服务端环境变量，不提供伪造的管理员权限。
+  const previewUser: AuthUser = { ...user, isAdmin: false };
   const token = randomHex(32);
   const sessions = loadMap<AuthUser>(SESSIONS_KEY);
-  sessions[token] = user;
+  sessions[token] = previewUser;
   localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessions));
-  return { token, user };
+  return { token, user: previewUser };
 }
 
 export async function mockRegister(
@@ -61,7 +63,12 @@ export async function mockRegister(
   const normalized = normalizeEmail(email);
   const users = loadMap<MockAccount>(USERS_KEY);
   if (users[normalized]) throw new Error("该邮箱已注册，请直接登录");
-  const user: AuthUser = { id: randomHex(16), name: name.trim(), email: normalized };
+  const user: AuthUser = {
+    id: randomHex(16),
+    name: name.trim(),
+    email: normalized,
+    isAdmin: false
+  };
   const salt = randomHex(16);
   users[normalized] = { user, salt, passwordHash: await hashPassword(salt, password) };
   localStorage.setItem(USERS_KEY, JSON.stringify(users));
