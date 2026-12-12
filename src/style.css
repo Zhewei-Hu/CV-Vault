@@ -1934,3 +1934,25 @@ button.secondary.active {
     height: calc(62px + var(--safe-area-top));
   }
 }
+
+/* 原生启动连接失败：不再无限停留在加载页。 */
+.startup-error {
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 24px;
+  background: linear-gradient(180deg, #b4e4f5, #f4e4bc);
+}
+.startup-card {
+  width: min(100%, 520px);
+  padding: 28px;
+  color: var(--text);
+  background: rgba(255, 250, 240, .92);
+  border: 2px solid var(--card-border);
+  border-radius: 24px;
+  box-shadow: var(--shadow-card);
+  text-align: center;
+}
+.startup-card h2 { margin: 0 0 12px; font-size: 22px; }
+.startup-card p { overflow-wrap: anywhere; line-height: 1.75; }
+.startup-server { color: var(--muted); font-size: 12px; }
+.startup-card button { margin-top: 12px; }

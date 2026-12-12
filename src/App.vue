@@ -30,6 +30,7 @@ import MaterialsPage from "./components/MaterialsPage.vue";
 import SettingsPage from "./components/SettingsPage.vue";
 import { downloadText } from "./utils/download";
 import AppIcon from "./components/ui/AppIcon.vue";
+import { API_BASE_URL } from "./services/api";
 
 type Tab = "profile" | "home" | "timeline" | "form" | "ai" | "resume" | "materials" | "settings";
 
@@ -47,6 +48,8 @@ const authChecked = ref(false);
 const currentUser = ref<AuthUser | null>(null);
 const lastSyncAt = ref("");
 const syncing = ref(false);
+const startupError = ref("");
+const startupServer = API_BASE_URL || window.location.origin;
 
 function markSynced(): void {
   lastSyncAt.value = new Date().toISOString();
@@ -231,29 +234,47 @@ async function onImportFile(e: Event): Promise<void> {
   }
 }
 
-onMounted(async () => {
-  mode.value = await backendMode();
-  const token = loadAuthToken();
-  if (token) {
-    try {
-      const user = await currentAccount(token);
-      if (user) {
-        currentUser.value = user;
-        await openWorkspace();
-      } else {
+async function initializeApp(): Promise<void> {
+  startupError.value = "";
+  authChecked.value = false;
+  try {
+    mode.value = await backendMode();
+    const token = loadAuthToken();
+    if (token) {
+      try {
+        const user = await currentAccount(token);
+        if (user) {
+          currentUser.value = user;
+          await openWorkspace();
+        } else {
+          clearAuthToken();
+        }
+      } catch {
+        // 后端暂不可用时退回登录页，不把未校验的 token 当作已登录
         clearAuthToken();
       }
-    } catch {
-      // 后端暂不可用时退回登录页，不把未校验的 token 当作已登录
-      clearAuthToken();
     }
+  } catch (error) {
+    startupError.value = error instanceof Error ? error.message : String(error);
+  } finally {
+    authChecked.value = true;
   }
-  authChecked.value = true;
-});
+}
+
+onMounted(initializeApp);
 </script>
 
 <template>
-  <AuthPage v-if="authChecked && !currentUser" @authenticated="onAuthenticated" />
+  <div v-if="startupError" class="auth-loading startup-error">
+    <div class="startup-card">
+      <h2>暂时无法连接服务器</h2>
+      <p>{{ startupError }}</p>
+      <p class="startup-server">服务器：{{ startupServer }}</p>
+      <button class="primary" type="button" @click="initializeApp">重新连接</button>
+    </div>
+  </div>
+
+  <AuthPage v-else-if="authChecked && !currentUser" @authenticated="onAuthenticated" />
 
   <div v-else-if="authChecked && currentUser" class="app">
     <header class="site-header">

@@ -12,3 +12,18 @@ export function apiUrl(path: string): string {
   const normalized = path.startsWith("/") ? path : `/${path}`;
   return `${API_BASE_URL}${normalized}`;
 }
+
+/** 不依赖 AbortSignal.timeout，兼容较旧的 Android System WebView。 */
+export async function fetchWithTimeout(
+  path: string,
+  init: RequestInit = {},
+  timeoutMs = 6000
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(apiUrl(path), { ...init, signal: controller.signal });
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
